@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 const RESOURCE_COOLDOWN_MS = 1800;
 // Global gap avoids bursts when clicking several different files in quick succession.
 const GLOBAL_GAP_MS = 350;
-const TOAST_TTL_MS = 5200;
+const TOAST_TTL_MS = 9000;
 
 const lastByKey = new Map<string, number>();
 let lastGlobal = 0;
