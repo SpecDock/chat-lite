@@ -757,7 +757,7 @@ func stripStructured(messages []any, currentAt int) ([]any, int) {
 			if text == "" {
 				continue
 			}
-			out = append(out, map[string]any{"role": "user", "content": text})
+			out = append(out, injectedMessage(contextTools, text))
 			continue
 		}
 		cloned := cloneMessage(msg)
@@ -885,7 +885,7 @@ func withReadbackRefs(messages []any, currentAt int, refs []string) ([]any, int)
 	if currentAt < 0 || currentAt > len(messages) {
 		currentAt = len(messages)
 	}
-	inserted := map[string]any{"role": "user", "content": note}
+	inserted := injectedMessage(contextOther, note)
 	out := make([]any, 0, len(messages)+1)
 	out = append(out, messages[:currentAt]...)
 	out = append(out, inserted)

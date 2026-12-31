@@ -47,3 +47,8 @@ test/output-*/
 fix/
 # go/cmd/switchprobe：本地迁移探针，硬编码绝对路径与明文口令
 go/cmd/switchprobe/
+# 本地项目记忆与运维临时脚本（含主机凭据，禁止入库）
+.workbuddy/
+artifacts/
+# 本地交叉编译产物
+go/sandbox-gateway

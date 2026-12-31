@@ -21,10 +21,7 @@ redis:
   password: ${REDIS_PASSWORD}
   db: ${REDIS_DB}
 
-kafka:
-  brokers: ${KAFKA_BROKERS}
-  topic: chatlite-context
-
+# Kafka 已移除：上下文快照直接事务写入 PostgreSQL
 llm:
   api_url: ${MODEL_BASE_URL}
   api_key: ${MODEL_API_KEY}

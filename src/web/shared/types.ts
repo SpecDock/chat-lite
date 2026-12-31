@@ -2,7 +2,23 @@ export type Role = 'user' | 'assistant' | 'system' | 'tool';
 export type MessageStatus = 'streaming' | 'completed' | 'interrupted' | 'error';
 
 export interface UserDTO { id: string; email: string; created_at?: string; avatar_url?: string | null }
+export interface PersonalizationDTO {
+  assistant_name: string;
+  user_nickname: string;
+  reply_style: string;
+  instructions: string;
+  persona: string;
+}
 export interface ConversationDTO { id: string; title: string; pinned_at: string | null; created_at: string; updated_at: string }
+export interface ContextUsage {
+  model: string;
+  capturedAt: string;
+  promptTokens: number;
+  tokenLimit: number;
+  estimated: boolean;
+  cachedTokens: number | null;
+  breakdown: Record<'messages' | 'tools' | 'memory' | 'skills' | 'system' | 'other', number>;
+}
 export interface AttachmentDTO { id: string; original_name: string; public_path: string; mime_type: string; size: number; created_at: string }
 export interface ExecutionCardDTO {
   executionId: string;

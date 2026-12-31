@@ -3,9 +3,8 @@ package chat
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
-	"io"
-	"io/fs"
 	"os"
 	"path"
 	"runtime"
@@ -23,8 +22,9 @@ import (
 
 type scratch struct {
 	userID, conversationID string
-	published              map[string]int64
-	fs                     *os.Root
+	published              map[outputVersion]struct{}
+	ctx                    context.Context
+	cancel                 context.CancelFunc
 }
 
 func openScratch(ctx context.Context, in Input) (*scratch, error) {
@@ -39,30 +39,21 @@ func openScratch(ctx context.Context, in Input) (*scratch, error) {
 	if err := sandbox.EnsureSession(ctx, in.ConversationID, false); err != nil {
 		return nil, err
 	}
-	parent, err := os.OpenRoot(sandbox.SessionsDir)
-	if err != nil {
-		return nil, err
-	}
-	defer parent.Close()
-	rootFS, err := parent.OpenRoot(in.ConversationID)
-	if err != nil {
-		return nil, err
-	}
 	for _, bucket := range []string{"input", "output"} {
-		info, err := rootFS.Lstat(bucket)
+		info, err := sandbox.WorkspaceStat(ctx, in.ConversationID, bucket, false)
 		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-			rootFS.Close()
 			return nil, errScratch("工作区目录无效")
 		}
 	}
-	work := &scratch{fs: rootFS, userID: in.UserID, conversationID: in.ConversationID, published: map[string]int64{}}
+	ctx, cancel := context.WithCancel(ctx)
+	work := &scratch{ctx: ctx, cancel: cancel, userID: in.UserID, conversationID: in.ConversationID}
 	work.restoreWorkspace()
 	return work, nil
 }
 
 func (s *scratch) close() {
-	if s != nil && s.fs != nil {
-		_ = s.fs.Close()
+	if s != nil && s.cancel != nil {
+		s.cancel()
 	}
 }
 
@@ -107,10 +98,10 @@ func (s *scratch) download(ctx context.Context, pool *pgxpool.Pool, in Input, at
 			return "", errScratch("文本/源码附件校验失败")
 		}
 	}
-	if err = s.writeInputFile(safe, body); err != nil {
+	if err = s.writeInputFile(ctx, safe, body); err != nil {
 		return "", err
 	}
-	s.syncFile("input/"+safe, body)
+	s.syncFile(context.Background(), "input/"+safe, body)
 	return "input/" + safe, nil
 }
 
@@ -122,14 +113,14 @@ func (s *scratch) stageInputFile(name string, body []byte) (string, error) {
 	if !strings.HasSuffix(strings.ToLower(safe), ".txt") {
 		safe += ".txt"
 	}
-	if err := s.writeInputFile(safe, body); err != nil {
+	if err := s.writeInputFile(s.ctx, safe, body); err != nil {
 		return "", err
 	}
-	s.syncFile("input/"+safe, body)
+	s.syncFile(context.Background(), "input/"+safe, body)
 	return "input/" + safe, nil
 }
 
-func (s *scratch) write(rel, content string) (string, error) {
+func (s *scratch) write(pool *pgxpool.Pool, in Input, rel, content string) (string, error) {
 	target, err := s.writable(rel)
 	if err != nil {
 		return "", err
@@ -137,20 +128,10 @@ func (s *scratch) write(rel, content string) (string, error) {
 	if len(content) > 1<<20 {
 		return "", errScratch("文件不能超过 1MB")
 	}
-	if err = s.fs.MkdirAll(path.Dir(target), 0o777); err != nil {
-		return "", err
-	}
-	if err = s.writeTrusted(target, []byte(content), 0o644); err != nil {
-		return "", err
-	}
-	saved := cleanRel(rel)
-	if isWorkspaceData(saved) {
-		s.syncFile(saved, []byte(content))
-	}
-	return saved, nil
+	return s.saveToolWrite(pool, in, target, []byte(content), true, s.outputBeforeWrite(target), "已写入 ")
 }
 
-func (s *scratch) edit(rel, oldText, newText string) (string, error) {
+func (s *scratch) edit(pool *pgxpool.Pool, in Input, rel, oldText, newText string) (string, error) {
 	target, err := s.writable(rel)
 	if err != nil {
 		return "", err
@@ -170,28 +151,63 @@ func (s *scratch) edit(rel, oldText, newText string) (string, error) {
 	if len(updated) > 1<<20 {
 		return "", errScratch("文件不能超过 1MB")
 	}
-	if err = s.writeTrusted(target, []byte(updated), 0o644); err != nil {
-		return "", err
-	}
-	saved := cleanRel(rel)
-	if isWorkspaceData(saved) {
-		s.syncFile(saved, []byte(updated))
-	}
-	return saved, nil
+	return s.saveToolWrite(pool, in, target, []byte(updated), false, outputBaseline{known: true, size: int64(len(body)), digest: outputDigest(body)}, "已修改 ")
 }
 
-func fileCatalog(ctx context.Context, pool *pgxpool.Pool, in Input, work *scratch) string {
+func (s *scratch) saveToolWrite(pool *pgxpool.Pool, in Input, rel string, body []byte, parents bool, before outputBaseline, note string) (string, error) {
+	if err := sandbox.WorkspaceWrite(s.ctx, s.conversationID, rel, body, false, parents); err != nil {
+		return "", err
+	}
+	note += rel
+	if outputPath(rel) {
+		// Once the workspace write has succeeded, finalize publication even if
+		// the stream is cancelled, with the same bound as bash publication.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(s.ctx), 10*time.Second)
+		defer cancel()
+		name, err := s.publishOutput(ctx, pool, in, rel, body, before)
+		if err != nil {
+			note += "\n产物发布失败：" + err.Error()
+		} else if name != "" {
+			note += "\n已发布工作区产物：" + name
+		}
+		backupCtx, cancelBackup := context.WithTimeout(context.WithoutCancel(s.ctx), 5*time.Second)
+		defer cancelBackup()
+		s.syncFile(backupCtx, rel, body)
+	}
+	return note, nil
+}
+
+func fileCatalog(ctx context.Context, pool *pgxpool.Pool, in Input) string {
 	rows, err := pool.Query(ctx, `SELECT id, COALESCE(original_name, id), file_path, COALESCE(pdf_status,'') FROM attachments WHERE user_id=$1 AND conversation_id=$2 ORDER BY created_at DESC LIMIT 40`, in.UserID, in.ConversationID)
 	if err != nil {
 		return ""
 	}
 	defer rows.Close()
-	var lines []string
+	type catalogRow struct{ id, name, path, pdfStatus string }
+	var items []catalogRow
 	for rows.Next() {
-		var id, name, path, pdfStatus string
-		if err = rows.Scan(&id, &name, &path, &pdfStatus); err != nil {
+		var item catalogRow
+		if err = rows.Scan(&item.id, &item.name, &item.path, &item.pdfStatus); err != nil {
 			return ""
 		}
+		items = append(items, item)
+	}
+	if len(items) == 0 {
+		return ""
+	}
+	// Read the existing input directory once (read-only lookup; never creates a
+	// sandbox session) so the catalog can mark files already staged in input/.
+	present := map[string]bool{}
+	if entries, listErr := sandbox.WorkspaceList(ctx, in.ConversationID, "input"); listErr == nil {
+		for _, entry := range entries {
+			if !entry.IsDir() {
+				present[entry.Name()] = true
+			}
+		}
+	}
+	var lines []string
+	for _, item := range items {
+		id, name, path, pdfStatus := item.id, item.name, item.path, item.pdfStatus
 		bucket := "input"
 		if strings.Contains(path, "/output/") {
 			bucket = "output"
@@ -210,11 +226,8 @@ func fileCatalog(ctx context.Context, pool *pgxpool.Pool, in Input, work *scratc
 			default:
 				where = "尚未解析，不要下载"
 			}
-		}
-		if work != nil {
-			if _, err := work.fs.Stat("input/" + safeTableName(name)); err == nil {
-				where = "已在 input/" + safeTableName(name)
-			}
+		} else if present[safeTableName(name)] {
+			where = "已在 input/" + safeTableName(name)
 		}
 		lines = append(lines, fmt.Sprintf("- %s attachmentId=%s 清单位置=%s %s", name, id, bucket, where))
 	}
@@ -235,26 +248,26 @@ func runDownload(ctx context.Context, pool *pgxpool.Pool, in Input, work *scratc
 	return "已下载到 " + virtual + "。代码只能读取这个相对路径。", nil, []Event{{Type: "think", Text: "工具完成：download_file"}}
 }
 
-func runWrite(work *scratch, path, content string) (string, map[string]any, []Event) {
+func runWrite(pool *pgxpool.Pool, in Input, work *scratch, path, content string) (string, map[string]any, []Event) {
 	if work == nil {
 		return "临时工作区不可用。", nil, []Event{{Type: "think", Text: "工具调用失败：write_file"}}
 	}
-	saved, err := work.write(path, content)
+	note, err := work.write(pool, in, path, content)
 	if err != nil {
 		return "写入失败：" + err.Error(), nil, []Event{{Type: "think", Text: "工具调用失败：write_file"}}
 	}
-	return "已写入 " + saved, nil, []Event{{Type: "think", Text: "工具完成：write_file"}}
+	return note, nil, []Event{{Type: "think", Text: "工具完成：write_file"}}
 }
 
-func runEdit(work *scratch, path, oldText, newText string) (string, map[string]any, []Event) {
+func runEdit(pool *pgxpool.Pool, in Input, work *scratch, path, oldText, newText string) (string, map[string]any, []Event) {
 	if work == nil {
 		return "临时工作区不可用。", nil, []Event{{Type: "think", Text: "工具调用失败：edit_file"}}
 	}
-	saved, err := work.edit(path, oldText, newText)
+	note, err := work.edit(pool, in, path, oldText, newText)
 	if err != nil {
 		return "修改失败：" + err.Error(), nil, []Event{{Type: "think", Text: "工具调用失败：edit_file"}}
 	}
-	return "已修改 " + saved, nil, []Event{{Type: "think", Text: "工具完成：edit_file"}}
+	return note, nil, []Event{{Type: "think", Text: "工具完成：edit_file"}}
 }
 
 func (s *scratch) writable(rel string) (string, error) {
@@ -262,7 +275,7 @@ func (s *scratch) writable(rel string) (string, error) {
 	if rel == "" || strings.HasPrefix(rel, "input/") || rel == "input" {
 		return "", errScratch("不能修改 input 里的原文件")
 	}
-	if err := s.noSymlinks(rel); err != nil {
+	if err := s.noSymlinks(s.ctx, rel); err != nil {
 		return "", err
 	}
 	return rel, nil
@@ -313,7 +326,7 @@ func isWorkspaceData(rel string) bool {
 	return strings.HasPrefix(rel, "input/") || strings.HasPrefix(rel, "output/")
 }
 
-func (s *scratch) syncFile(rel string, body []byte) {
+func (s *scratch) syncFile(ctx context.Context, rel string, body []byte) {
 	rel = cleanRel(rel)
 	if !isWorkspaceData(rel) {
 		return
@@ -331,14 +344,18 @@ func (s *scratch) syncFile(rel string, body []byte) {
 		return
 	}
 	stored := storage.ObjectPath(s.userID, s.conversationID, "ws-"+bucket, name)
-	_ = storage.Put(context.Background(), stored, body, "application/octet-stream")
+	_ = storage.Put(ctx, stored, body, "application/octet-stream")
 }
 
 func (s *scratch) syncBucket(bucket string) {
 	if s == nil || (bucket != "input" && bucket != "output") {
 		return
 	}
-	entries, err := fs.ReadDir(s.fs.FS(), bucket)
+	// runBash only calls this after confirmed cleanup, including after the
+	// original request was cancelled. Bound the backup's additional broker I/O.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(s.ctx), 5*time.Second)
+	defer cancel()
+	entries, err := sandbox.WorkspaceList(ctx, s.conversationID, bucket)
 	if err != nil {
 		return
 	}
@@ -354,11 +371,11 @@ func (s *scratch) syncBucket(bucket string) {
 		if rel == "" || path.Dir(rel) != bucket {
 			continue
 		}
-		body, err := s.readRegular(rel, 20<<20)
+		body, err := s.readRegularContext(ctx, rel, 20<<20)
 		if err != nil {
 			continue
 		}
-		s.syncFile(rel, body)
+		s.syncFile(ctx, rel, body)
 	}
 }
 
@@ -381,15 +398,17 @@ func (s *scratch) restoreWorkspace() {
 			if target == "" || path.Dir(target) != bucket {
 				continue
 			}
-			if _, err := s.fs.Lstat(target); err == nil {
+			if _, err := sandbox.WorkspaceStat(s.ctx, s.conversationID, target, false); !errors.Is(err, os.ErrNotExist) {
 				continue
 			}
 			body, err := storage.Read(context.Background(), storage.Prefix+key)
 			if err == nil {
 				if bucket == "input" {
-					_ = s.writeInputFile(name, body)
+					_ = s.writeInputFile(s.ctx, name, body)
 				} else {
-					_ = s.writeTrusted(target, body, 0o644)
+					if rel, err := s.writable(target); err == nil {
+						_ = sandbox.WorkspaceWrite(s.ctx, s.conversationID, rel, body, false, false)
+					}
 				}
 			}
 		}
@@ -419,25 +438,24 @@ func (s *scratch) read(ctx context.Context, path string) (string, error) {
 	if rel == "" {
 		return "", errScratch("路径无效")
 	}
-	body, err := s.readRegular(rel, (1<<20)+1)
+	body, err := s.readRegularContext(ctx, rel, (1<<20)+1)
 	if err != nil {
 		return "", errScratch("文件不存在")
 	}
 	return textBody(body)
 }
 
-// The root capability prevents host escapes even when a worker left symlinks.
-// Rejecting write-side symlinks also preserves the input/ read-only boundary.
-// All trusted tools execute serially, with the worker stopped between commands.
-func (s *scratch) noSymlinks(rel string) error {
+// Preserve the tool's write-side symlink error. The broker independently
+// enforces this policy and bounds all file access to the session root.
+func (s *scratch) noSymlinks(ctx context.Context, rel string) error {
 	rel = cleanRel(rel)
 	if rel == "" {
 		return errScratch("路径无效")
 	}
 	parts := strings.Split(rel, "/")
 	for i := range parts {
-		info, err := s.fs.Lstat(strings.Join(parts[:i+1], "/"))
-		if os.IsNotExist(err) {
+		info, err := sandbox.WorkspaceStat(ctx, s.conversationID, strings.Join(parts[:i+1], "/"), false)
+		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
 		if err != nil {
@@ -450,78 +468,34 @@ func (s *scratch) noSymlinks(rel string) error {
 	return nil
 }
 
-func (s *scratch) writeTrusted(rel string, body []byte, mode os.FileMode) error {
-	var err error
-	rel, err = s.writable(rel)
-	if err != nil {
-		return err
-	}
-	return s.writeWorkspaceFile(rel, body, mode)
-}
-
 // Only attachment staging/restoration may write input/. The generated name is
 // validated after normalization and must remain one direct child of input/.
-func (s *scratch) writeInputFile(name string, body []byte) error {
+func (s *scratch) writeInputFile(ctx context.Context, name string, body []byte) error {
 	rel := cleanRel("input/" + name)
 	if rel == "" || path.Dir(rel) != "input" {
 		return errScratch("input 文件名无效")
 	}
-	return s.writeWorkspaceFile(rel, body, 0o644)
-}
-
-func (s *scratch) writeWorkspaceFile(rel string, body []byte, mode os.FileMode) error {
-	if err := s.noSymlinks(rel); err != nil {
+	if err := s.noSymlinks(ctx, rel); err != nil {
 		return err
 	}
-	f, err := openWorkspaceFile(s.fs, rel, os.O_WRONLY|os.O_CREATE, mode)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	if err = f.Truncate(0); err != nil {
-		return err
-	}
-	if err = f.Chmod(mode); err != nil {
-		return err
-	}
-	_, err = f.Write(body)
-	return err
+	return sandbox.WorkspaceWrite(ctx, s.conversationID, rel, body, true, false)
 }
 
 func (s *scratch) readRegular(rel string, limit int64) ([]byte, error) {
+	return s.readRegularContext(s.ctx, rel, limit)
+}
+
+func (s *scratch) readRegularContext(ctx context.Context, rel string, limit int64) ([]byte, error) {
 	rel = cleanRel(rel)
 	if rel == "" {
 		return nil, errScratch("路径无效")
 	}
-	before, err := s.fs.Stat(rel)
-	if err != nil {
-		return nil, err
-	}
-	if !before.Mode().IsRegular() || before.Size() > limit {
-		return nil, errScratch("文件不是普通文件或超过大小限制")
-	}
-	f, err := openWorkspaceFile(s.fs, rel, os.O_RDONLY, 0)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() || info.Size() > limit {
-		return nil, errScratch("文件不是普通文件或超过大小限制")
-	}
-	body, err := io.ReadAll(io.LimitReader(f, limit+1))
-	if int64(len(body)) > limit {
-		return nil, errScratch("文件超过大小限制")
-	}
-	return body, err
+	return sandbox.WorkspaceRead(ctx, s.conversationID, rel, limit)
 }
 
 func (s *scratch) readAbsolute(ctx context.Context, path string) (string, error) {
 	if rel := cleanRel(path); rel != "" {
-		body, err := s.readRegular(rel, (1<<20)+1)
+		body, err := s.readRegularContext(ctx, rel, (1<<20)+1)
 		if err != nil {
 			return "", err
 		}

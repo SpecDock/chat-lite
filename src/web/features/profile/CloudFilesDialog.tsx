@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Download } from 'lucide-react';
 import { api } from '../../shared/api/client';
+import DownloadLink from '../../shared/DownloadLink';
 import { FileTypeIcon } from '../messages/fileTypeIcon';
 import ImageLightbox from '../messages/ImageLightbox';
 
@@ -54,7 +55,7 @@ export default function CloudFilesDialog() {
           <FileTypeIcon name={file.preview ? file.name + '.png' : file.name} size={28} />
           <span><strong>{file.name}</strong><small>{formatBytes(file.size)}{formatCloudDate(file.createdAt) ? ` · ${formatCloudDate(file.createdAt)}` : ''}</small></span>
         </button>
-        <a className="icon-button" href={file.downloadUrl} download aria-label={`下载 ${file.name}`} title="下载"><Download size={16} /></a>
+        <DownloadLink className="icon-button" href={file.downloadUrl} name={file.name} size={file.size} aria-label={`下载 ${file.name}`} title="下载"><Download size={16} /></DownloadLink>
       </div>)}
     </div>
     {preview && <ImageLightbox src={preview.src} alt={preview.alt} onClose={() => setPreview(null)} />}

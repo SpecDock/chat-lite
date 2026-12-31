@@ -1,0 +1,25 @@
+.center:is(.app-loading, .error-screen) {
+  background: radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--primary) 10%, var(--canvas)), transparent 70%),
+    var(--surface-soft);
+}
+
+.center.app-loading { color: var(--body); }
+
+.center.error-screen h1 { color: var(--ink); }
+.center.error-screen p { color: var(--body-strong); }
+.center.error-screen small { color: color-mix(in srgb, var(--error) 72%, var(--ink)); }
+
+.center.error-screen button:not(.secondary) { background-color: var(--primary-active); }
+.center.error-screen button:not(.secondary):hover {
+  background-color: color-mix(in srgb, var(--primary-active) 84%, var(--ink));
+}
+
+.center.error-screen button:focus-visible {
+  outline: 2px solid var(--primary-active);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .center.error-screen button { transition: none; }
+  .center.error-screen button:active:not(:disabled) { transform: none; }
+}

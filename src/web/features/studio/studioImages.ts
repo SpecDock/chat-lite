@@ -19,6 +19,7 @@ export type StudioImage = {
   durationMs: number | null;
   createdAt: string;
   references: StudioReference[];
+  pinned: boolean;
 };
 
 export const STUDIO_ASPECTS = ['auto', '1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16', '21:9'] as const;
@@ -133,11 +134,13 @@ export function normalizeStudioImage(value: unknown): StudioImage | null {
     durationMs: numberOrNull(durationMs),
     createdAt: typeof createdAt === 'string' ? createdAt : '',
     references: studioReferences(record.references),
+    pinned: record.pinned === true || record.pinned === 'true',
   };
 }
 
 export function sortStudioImages(items: StudioImage[]) {
   return [...items].sort((a, b) => {
+    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
     const aTime = Date.parse(a.createdAt);
     const bTime = Date.parse(b.createdAt);
     const aOk = Number.isFinite(aTime);

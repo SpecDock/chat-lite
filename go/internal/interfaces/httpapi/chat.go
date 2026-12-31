@@ -21,7 +21,6 @@ import (
 	"chatlite/internal/application/storagequota"
 	"chatlite/internal/domain/visibility"
 	"chatlite/internal/infrastructure/authsec"
-	"chatlite/internal/infrastructure/contextkafka"
 	"chatlite/internal/infrastructure/contextstore"
 	"chatlite/internal/infrastructure/llm"
 	"chatlite/internal/infrastructure/storage"
@@ -51,6 +50,7 @@ func reasoningEffort(body map[string]any) string {
 
 func (a *App) chat(w http.ResponseWriter, r *http.Request) {
 	user := authFrom(r)
+	customPrompt := loadPersonalization(r.Context(), a.Pool, user.UserID).PromptSuffix()
 	body := httpx.ReadJSON(r, 1<<20)
 	content := strings.TrimSpace(firstString(body["content"], body["message"]))
 	conversationID := httpx.AsString(body["conversationId"])
@@ -211,6 +211,14 @@ func (a *App) chat(w http.ResponseWriter, r *http.Request) {
 		}
 		assistantPersisted = true
 	}
+	// An edit can reuse assistantID. Correlate this stream's terminal event
+	// with its own meta event rather than previous generations of the message.
+	turnID := idgen.NewID("turn")
+	emitAssistantTerminal := func(reason string) {
+		emitToUser(user.UserID, "messages_changed", map[string]any{
+			"conversationId": conversationID, "messageId": assistantID, "turnId": turnID, "reason": reason,
+		})
+	}
 	prepareCtx, cancelPrepare := context.WithTimeout(context.Background(), 5*time.Second)
 	prepared, prepareErr := chat.PrepareContextChecked(prepareCtx, a.Pool, user.UserID, conversationID, userMessageID, editMode == "")
 	cancelPrepare()
@@ -221,7 +229,7 @@ func (a *App) chat(w http.ResponseWriter, r *http.Request) {
 			log.Printf("[conversation-context] conversation=%s finish_failed err=%v", conversationID, err)
 		}
 		cancelFinish()
-		emitToUser(user.UserID, "messages_changed", map[string]any{"conversationId": conversationID, "reason": "assistant_error"})
+		emitAssistantTerminal("assistant_error")
 		httpx.Error(w, 500, userFacing(prepareErr))
 		return
 	}
@@ -243,13 +251,13 @@ func (a *App) chat(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
-	meta := map[string]any{"conversationId": conversationID, "userMessageId": userMessageID, "messageId": assistantID}
+	meta := map[string]any{"conversationId": conversationID, "userMessageId": userMessageID, "messageId": assistantID, "turnId": turnID}
 	if editMode != "" {
 		meta["mode"] = editMode
 	}
-	writeSSE(w, flusher, "meta", meta)
 	runCtx, gen, endRun := beginGeneration(conversationID, assistantID, user.UserID)
 	defer endRun()
+	writeSSE(w, flusher, "meta", meta)
 	clientGone := make(chan struct{})
 	go func() {
 		<-r.Context().Done()
@@ -297,13 +305,13 @@ func (a *App) chat(w http.ResponseWriter, r *http.Request) {
 	compacted := false
 	if prepared.NeedsSummary {
 		appendThink("正在生成摘要")
-		toolNotes := chat.ToolStateText(a.liveContextMessages(ctx, conversationID, user.UserID))
+		toolNotes := chat.ToolStateText(a.liveContextMessages(ctx, conversationID, user.UserID, customPrompt))
 		if prepared.RunSummary(runCtx, a.Pool, user.UserID, conversationID, toolNotes) {
 			appendThink("摘要生成完成")
 			history = prepared.History
 			summary = prepared.Summary
 			summarized = true
-			wrote, err := a.installCompactedContext(conversationID, summary, history)
+			wrote, err := a.installCompactedContext(conversationID, summary, history, customPrompt)
 			if err != nil {
 				log.Printf("[conversation-context] conversation=%s replace_failed err=%v", conversationID, err)
 				if dropErr := a.dropLiveContext(conversationID); dropErr != nil {
@@ -313,7 +321,7 @@ func (a *App) chat(w http.ResponseWriter, r *http.Request) {
 			compacted = wrote
 		}
 	}
-	prior, persist, loadErr := a.loadPrior(ctx, conversationID, user.UserID, userMessageID, assistantID)
+	prior, persist, loadErr := a.loadPrior(ctx, conversationID, user.UserID, userMessageID, assistantID, customPrompt)
 	if summarized && !compacted && loadErr == nil {
 		prior = nil
 	}
@@ -322,7 +330,7 @@ func (a *App) chat(w http.ResponseWriter, r *http.Request) {
 		log.Printf("[conversation-context] conversation=%s accepted_user=%s load_failed_snapshot_not_updated err=%v", conversationID, userMessageID, loadErr)
 		err = loadErr
 	} else {
-		err = chat.Run(runCtx, a.Pool, chat.Input{UserID: user.UserID, ConversationID: conversationID, UserMessageID: userMessageID, UserInput: userInput, Summary: visibility.StripThinkBlocks(summary), ReasoningEffort: reasoningEffort(body), AttachmentIDs: attachmentIDs, History: history, Prior: prior, Saved: &saved, Persist: persist, Lease: lease}, func(event chat.Event) {
+		err = chat.Run(runCtx, a.Pool, chat.Input{UserID: user.UserID, ConversationID: conversationID, CustomSystemPrompt: customPrompt, UserMessageID: userMessageID, AssistantMessageID: assistantID, UserInput: userInput, Summary: visibility.StripThinkBlocks(summary), ReasoningEffort: reasoningEffort(body), AttachmentIDs: attachmentIDs, History: history, Prior: prior, Saved: &saved, Persist: persist, Lease: lease}, func(event chat.Event) {
 			switch event.Type {
 			case "think":
 				appendThink(event.Text)
@@ -350,6 +358,8 @@ func (a *App) chat(w http.ResponseWriter, r *http.Request) {
 				}
 			case "usage":
 				captured = mergeUsage(captured, event.Usage)
+			case "context_usage":
+				writeLive("context_usage", event.ContextUsage)
 			}
 		})
 	}
@@ -384,7 +394,7 @@ func (a *App) chat(w http.ResponseWriter, r *http.Request) {
 			a.touchConversation(context.Background(), conversationID, user.UserID)
 		})
 		if wrote {
-			emitToUser(user.UserID, "messages_changed", map[string]any{"conversationId": conversationID, "reason": "assistant_completed"})
+			emitAssistantTerminal("assistant_completed")
 			emitToUser(user.UserID, "conversations_changed", map[string]any{"conversationId": conversationID, "reason": "updated"})
 			writeLive("done", map[string]any{"ok": true})
 			return
@@ -403,7 +413,7 @@ func (a *App) chat(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = a.finishMessage(context.Background(), assistantID, user.UserID, text, "interrupted")
 		a.touchConversation(context.Background(), conversationID, user.UserID)
-		emitToUser(user.UserID, "messages_changed", map[string]any{"conversationId": conversationID, "reason": "assistant_interrupted"})
+		emitAssistantTerminal("assistant_interrupted")
 		emitToUser(user.UserID, "conversations_changed", map[string]any{"conversationId": conversationID, "reason": "updated"})
 		writeLive("cancelled", map[string]any{"ok": true})
 		return
@@ -423,7 +433,7 @@ func (a *App) chat(w http.ResponseWriter, r *http.Request) {
 		rag.IndexChatMessage(a.Pool, rag.IndexInput{UserID: user.UserID, ConversationID: conversationID, MessageID: assistantID, Role: "assistant", Content: stored, Status: "interrupted"})
 		a.recordUsage(context.Background(), user.UserID, conversationID, assistantID, userInput, history, stored, captured)
 		a.touchConversation(context.Background(), conversationID, user.UserID)
-		emitToUser(user.UserID, "messages_changed", map[string]any{"conversationId": conversationID, "reason": "assistant_interrupted"})
+		emitAssistantTerminal("assistant_interrupted")
 		emitToUser(user.UserID, "conversations_changed", map[string]any{"conversationId": conversationID, "reason": "updated"})
 		writeLive("cancelled", map[string]any{"ok": true, "reason": "model_interrupted"})
 		return
@@ -444,7 +454,7 @@ func (a *App) chat(w http.ResponseWriter, r *http.Request) {
 		rag.IndexChatMessage(a.Pool, rag.IndexInput{UserID: user.UserID, ConversationID: conversationID, MessageID: assistantID, Role: "assistant", Content: text, Status: "interrupted"})
 		a.recordUsage(context.Background(), user.UserID, conversationID, assistantID, userInput, history, text, captured)
 		a.touchConversation(context.Background(), conversationID, user.UserID)
-		emitToUser(user.UserID, "messages_changed", map[string]any{"conversationId": conversationID, "reason": "assistant_interrupted"})
+		emitAssistantTerminal("assistant_interrupted")
 		emitToUser(user.UserID, "conversations_changed", map[string]any{"conversationId": conversationID, "reason": "updated"})
 		writeLive("cancelled", map[string]any{"ok": true})
 		return
@@ -463,7 +473,7 @@ func (a *App) chat(w http.ResponseWriter, r *http.Request) {
 	}
 	rag.IndexChatMessage(a.Pool, rag.IndexInput{UserID: user.UserID, ConversationID: conversationID, MessageID: assistantID, Role: "assistant", Content: errorContent, Status: "error"})
 	a.recordUsage(context.Background(), user.UserID, conversationID, assistantID, userInput, history, errorContent, captured)
-	emitToUser(user.UserID, "messages_changed", map[string]any{"conversationId": conversationID, "reason": "assistant_error"})
+	emitAssistantTerminal("assistant_error")
 	writeSSE(w, flusher, "error", map[string]any{"error": msg})
 }
 
@@ -622,11 +632,7 @@ func holdContextLock(conversationID string) (func(), error) {
 	}, nil
 }
 
-func kafkaEnabled() bool {
-	return len(config.Current().Kafka.BrokerList()) > 0
-}
-
-func (a *App) liveContextMessages(ctx context.Context, conversationID, userID string) []any {
+func (a *App) liveContextMessages(ctx context.Context, conversationID, userID, customPrompt string) []any {
 	store, enabled, err := openContextStore()
 	if enabled && err == nil {
 		_, _, raw, ok, loadErr := store.Load(context.Background(), conversationID)
@@ -637,11 +643,11 @@ func (a *App) liveContextMessages(ctx context.Context, conversationID, userID st
 			}
 		}
 	}
-	messages, _ := chat.LoadSnapshotSource(ctx, a.Pool, conversationID, userID)
+	messages, _ := chat.LoadSnapshotSource(ctx, a.Pool, conversationID, userID, customPrompt)
 	return messages
 }
 
-func (a *App) installCompactedContext(conversationID, summary string, history []chat.HistoryItem) (bool, error) {
+func (a *App) installCompactedContext(conversationID, summary string, history []chat.HistoryItem, customPrompt string) (bool, error) {
 	store, enabled, err := openContextStore()
 	if !enabled {
 		return false, nil
@@ -661,7 +667,7 @@ func (a *App) installCompactedContext(conversationID, summary string, history []
 	} else if dbOK && dbVersion > expected {
 		expected = dbVersion
 	}
-	raw, err := json.Marshal(chat.PrefixMessages(summary, history))
+	raw, err := json.Marshal(chat.PrefixMessages(summary, history, customPrompt))
 	if err != nil {
 		return false, err
 	}
@@ -683,7 +689,7 @@ func (a *App) dropLiveContext(conversationID string) error {
 	return store.DeleteContext(context.Background(), conversationID)
 }
 
-func (a *App) loadPrior(ctx context.Context, conversationID, userID, userMessageID, assistantID string) ([]any, func([]any) error, error) {
+func (a *App) loadPrior(ctx context.Context, conversationID, userID, userMessageID, assistantID, customPrompt string) ([]any, func([]any) error, error) {
 	loadCtx, cancelLoad := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancelLoad()
 	store, enabled, err := openContextStore()
@@ -697,7 +703,7 @@ func (a *App) loadPrior(ctx context.Context, conversationID, userID, userMessage
 			defer cancel()
 			return chat.SaveSnapshot(persistCtx, a.Pool, conversationID, userID, userMessageID, created, messages)
 		}
-		prior, _, loadErr := chat.LoadSnapshotSourceChecked(loadCtx, a.Pool, conversationID, userID)
+		prior, _, loadErr := chat.LoadSnapshotSourceChecked(loadCtx, a.Pool, conversationID, userID, customPrompt)
 		return prior, persist, loadErr
 	}
 	if err != nil {
@@ -717,7 +723,7 @@ func (a *App) loadPrior(ctx context.Context, conversationID, userID, userMessage
 		expected = version
 	} else {
 		var sourceVersion int
-		prior, sourceVersion, err = chat.LoadSnapshotSourceChecked(loadCtx, a.Pool, conversationID, userID)
+		prior, sourceVersion, err = chat.LoadSnapshotSourceChecked(loadCtx, a.Pool, conversationID, userID, customPrompt)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -754,23 +760,8 @@ func (a *App) loadPrior(ctx context.Context, conversationID, userID, userMessage
 			return errors.New("上下文版本冲突")
 		}
 		expected = newVersion
-		if kafkaEnabled() {
-			if pubErr := contextkafka.Publish(persistCtx, contextkafka.SnapshotEvent{
-				ConversationID: conversationID,
-				UserID:         userID,
-				MessageID:      assistantID,
-				Version:        newVersion,
-				UpdatedUnix:    updatedUnix,
-				Messages:       raw,
-			}); pubErr != nil {
-				log.Printf("[context-kafka] conversation=%s version=%d publish_failed err=%v", conversationID, newVersion, pubErr)
-				return pubErr
-			}
-		} else {
-			_, err := chat.SaveSnapshotWithSourceVersion(persistCtx, a.Pool, conversationID, userID, userMessageID, newVersion, raw)
-			return err
-		}
-		return nil
+		_, err := chat.SaveSnapshotWithSourceVersion(persistCtx, a.Pool, conversationID, userID, userMessageID, newVersion, raw)
+		return err
 	}
 	return prior, persist, nil
 }
@@ -1031,6 +1022,11 @@ func (a *App) replaceLatest(ctx context.Context, conversationID, userID string, 
 	}
 	if pair.Assistant != nil {
 		if _, err = tx.Exec(ctx, `UPDATE messages SET content='', execution_cards='[]'::jsonb, status='streaming' WHERE id=$1 AND conversation_id=$2 AND user_id=$3 AND role='assistant'`, assistantID, conversationID, userID); err != nil {
+			return err
+		}
+		// This message ID is being reused for a new generation. Preserve the old
+		// objects and workspace, but do not present their files as new outputs.
+		if _, err = tx.Exec(ctx, `UPDATE attachments SET message_id=NULL WHERE message_id=$1 AND conversation_id=$2 AND user_id=$3`, assistantID, conversationID, userID); err != nil {
 			return err
 		}
 	} else {

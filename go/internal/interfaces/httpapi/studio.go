@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"mime"
@@ -31,6 +32,8 @@ var studioAspects = map[string]string{
 var studioQualities = map[string]struct{}{"auto": {}, "low": {}, "medium": {}, "standard": {}, "high": {}, "xhigh": {}, "max": {}}
 var studioStyles = map[string]struct{}{"vivid": {}, "natural": {}}
 
+const studioJobTimeout = 10 * time.Minute
+
 func (a *App) registerStudio(mux *http.ServeMux) {
 	if a.Pool != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -42,6 +45,7 @@ func (a *App) registerStudio(mux *http.ServeMux) {
 	}
 	mux.HandleFunc("POST /api/studio/images", a.withAuth(a.studioCreate))
 	mux.HandleFunc("GET /api/studio/images", a.withAuth(a.studioList))
+	mux.HandleFunc("PATCH /api/studio/images/{id}", a.withAuth(a.studioPatch))
 	mux.HandleFunc("DELETE /api/studio/images/{id}", a.withAuth(a.studioDelete))
 	mux.HandleFunc("GET /api/studio/images/{id}/references/{refId}/thumb", a.withAuth(a.studioReferenceThumb))
 	mux.HandleFunc("GET /api/studio/images/{id}/references/{refId}", a.withAuth(a.studioReference))
@@ -164,7 +168,7 @@ func (a *App) studioCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	log.Printf("[studio] accepted id=%s refs=%d", id, len(refs))
 	go a.runStudio(id, user.UserID, prompt, req.aspect, req.quality, req.style, cloneStudioImages(req.images))
-	httpx.WriteJSON(w, 200, map[string]any{"image": studioDTO(id, user.UserID, prompt, req.aspect, req.quality, req.style, nil, nil, "running", nil, nil, nil, created, refs)})
+	httpx.WriteJSON(w, 200, map[string]any{"image": studioDTO(id, user.UserID, prompt, req.aspect, req.quality, req.style, nil, nil, "running", nil, nil, nil, created, refs, false)})
 }
 
 func (a *App) discardStudio(ctx context.Context, id, userID string, paths []string) {
@@ -185,7 +189,8 @@ func cloneStudioImages(images []uploads.FileBytes) []uploads.FileBytes {
 
 func (a *App) runStudio(id, userID, prompt, aspect, quality, style string, images []uploads.FileBytes) {
 	started := time.Now()
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), studioJobTimeout)
+	defer cancel()
 	var image uploads.FileBytes
 	var err error
 	mode := "text"
@@ -196,33 +201,41 @@ func (a *App) runStudio(id, userID, prompt, aspect, quality, style string, image
 		image, err = textImage(ctx, prompt)
 	}
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			err = errString("生成超时，请重试")
+		}
 		log.Printf("[studio] fail id=%s stage=upstream mode=%s elapsedMs=%d err=%s", id, mode, time.Since(started).Milliseconds(), trimErr(err))
-		_, _ = a.Pool.Exec(ctx, `UPDATE studio_images SET status='failed', error=$1, duration_ms=$2 WHERE id=$3 AND user_id=$4 AND status='running'`, trimErr(err), int(time.Since(started).Milliseconds()), id, userID)
+		dbCtx, dbCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_, _ = a.Pool.Exec(dbCtx, `UPDATE studio_images SET status='failed', error=$1, duration_ms=$2 WHERE id=$3 AND user_id=$4 AND status='running'`, trimErr(err), int(time.Since(started).Milliseconds()), id, userID)
+		dbCancel()
 		return
 	}
+	// Database updates after the upstream call must not inherit an expired job context.
+	dbCtx, dbCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer dbCancel()
 	measured := readImage(image.Buffer)
 	if measured == nil {
 		log.Printf("[studio] fail id=%s stage=result-decode elapsedMs=%d", id, time.Since(started).Milliseconds())
-		_, _ = a.Pool.Exec(ctx, `UPDATE studio_images SET status='failed', error=$1, duration_ms=$2 WHERE id=$3 AND user_id=$4`, "无法读取生成图片尺寸", int(time.Since(started).Milliseconds()), id, userID)
+		_, _ = a.Pool.Exec(dbCtx, `UPDATE studio_images SET status='failed', error=$1, duration_ms=$2 WHERE id=$3 AND user_id=$4`, "无法读取生成图片尺寸", int(time.Since(started).Milliseconds()), id, userID)
 		return
 	}
 	path := storage.ObjectPath(userID, "", "studio", id+measured.ext)
-	if err = storagequota.Ensure(ctx, a.Pool, userID, int64(len(image.Buffer))); err != nil {
+	if err = storagequota.Ensure(dbCtx, a.Pool, userID, int64(len(image.Buffer))); err != nil {
 		message := trimErr(err)
 		if errors.Is(err, storagequota.ErrFull) {
 			message = "储存已满"
 		}
 		log.Printf("[studio] fail id=%s stage=result-quota elapsedMs=%d err=%s", id, time.Since(started).Milliseconds(), message)
-		_, _ = a.Pool.Exec(ctx, `UPDATE studio_images SET status='failed', error=$1, duration_ms=$2 WHERE id=$3 AND user_id=$4 AND status='running'`, message, int(time.Since(started).Milliseconds()), id, userID)
+		_, _ = a.Pool.Exec(dbCtx, `UPDATE studio_images SET status='failed', error=$1, duration_ms=$2 WHERE id=$3 AND user_id=$4 AND status='running'`, message, int(time.Since(started).Milliseconds()), id, userID)
 		return
 	}
 	if err = storage.Put(ctx, path, image.Buffer, measured.mime); err != nil {
 		log.Printf("[studio] fail id=%s stage=result-put elapsedMs=%d err=%s", id, time.Since(started).Milliseconds(), trimErr(err))
-		_, _ = a.Pool.Exec(ctx, `UPDATE studio_images SET status='failed', error=$1 WHERE id=$2`, trimErr(err), id)
+		_, _ = a.Pool.Exec(dbCtx, `UPDATE studio_images SET status='failed', error=$1 WHERE id=$2`, trimErr(err), id)
 		return
 	}
 	thumbPath, thumbSize := a.saveThumb(ctx, userID, id+"_thumb.jpg", image.Buffer)
-	tag, err := a.Pool.Exec(ctx, `UPDATE studio_images SET status='succeeded', width=$1, height=$2, duration_ms=$3, file_path=$4, mime_type=$5, file_size=$6, thumbnail_path=$7, thumbnail_size=$8 WHERE id=$9 AND user_id=$10 AND status='running'`, measured.width, measured.height, int(time.Since(started).Milliseconds()), path, measured.mime, len(image.Buffer), nullIfEmpty(thumbPath), thumbSize, id, userID)
+	tag, err := a.Pool.Exec(dbCtx, `UPDATE studio_images SET status='succeeded', width=$1, height=$2, duration_ms=$3, file_path=$4, mime_type=$5, file_size=$6, thumbnail_path=$7, thumbnail_size=$8 WHERE id=$9 AND user_id=$10 AND status='running'`, measured.width, measured.height, int(time.Since(started).Milliseconds()), path, measured.mime, len(image.Buffer), nullIfEmpty(thumbPath), thumbSize, id, userID)
 	if err != nil || tag.RowsAffected() == 0 {
 		log.Printf("[studio] fail id=%s stage=complete elapsedMs=%d err=%v", id, time.Since(started).Milliseconds(), err)
 		return
@@ -232,7 +245,7 @@ func (a *App) runStudio(id, userID, prompt, aspect, quality, style string, image
 	if len(images) > 0 {
 		model = config.Current().ImageEdit.Model
 	}
-	_, _ = a.Pool.Exec(ctx, `INSERT INTO image_usage (user_id,image_generation_id,model,cost_units,created_at) VALUES ($1,$2,$3,1,$4)`, userID, id, model, idgen.NowISO())
+	_, _ = a.Pool.Exec(dbCtx, `INSERT INTO image_usage (user_id,image_generation_id,model,cost_units,created_at) VALUES ($1,$2,$3,1,$4)`, userID, id, model, idgen.NowISO())
 }
 
 func (a *App) editStudio(ctx context.Context, prompt, aspect, quality, style string, images []uploads.FileBytes) (uploads.FileBytes, error) {
@@ -304,46 +317,196 @@ func editImageRaw(ctx context.Context, prompt, size, quality, style string, imag
 
 func (a *App) studioList(w http.ResponseWriter, r *http.Request) {
 	user := authFrom(r)
-	rows, err := a.Pool.Query(r.Context(), `SELECT id,user_id,prompt,aspect_ratio,quality,style,width,height,status,error,duration_ms,mime_type,created_at,file_path FROM studio_images WHERE user_id=$1 ORDER BY created_at DESC, id DESC`, user.UserID)
+	limit := 0
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		n, convErr := strconv.Atoi(raw)
+		if convErr != nil || n < 1 || n > 100 {
+			httpx.Error(w, 400, "limit 必须为 1 到 100 的整数")
+			return
+		}
+		limit = n
+	}
+	status := strings.TrimSpace(r.URL.Query().Get("status"))
+	switch status {
+	case "", "running", "succeeded", "failed":
+	default:
+		httpx.Error(w, 400, "status 只支持 running/succeeded/failed")
+		return
+	}
+	keyword := strings.TrimSpace(r.URL.Query().Get("q"))
+	if len([]rune(keyword)) > 100 {
+		httpx.Error(w, 400, "搜索词不能超过 100 字")
+		return
+	}
+	pinnedOnly := false
+	if raw := r.URL.Query().Get("pinned"); raw != "" {
+		flag, convErr := strconv.ParseBool(raw)
+		if convErr != nil {
+			httpx.Error(w, 400, "pinned 参数无效")
+			return
+		}
+		pinnedOnly = flag
+	}
+	beforePinned := false
+	beforeCreated, beforeID := "", ""
+	if raw := r.URL.Query().Get("before"); raw != "" {
+		parts := strings.SplitN(raw, "|", 3)
+		if len(parts) == 2 {
+			if strings.TrimSpace(parts[0]) == "" || strings.TrimSpace(parts[1]) == "" {
+				httpx.Error(w, 400, "无效的分页游标")
+				return
+			}
+			parts = []string{"0", parts[0], parts[1]}
+		}
+		if len(parts) != 3 || (parts[0] != "0" && parts[0] != "1") || strings.TrimSpace(parts[1]) == "" || strings.TrimSpace(parts[2]) == "" {
+			httpx.Error(w, 400, "无效的分页游标")
+			return
+		}
+		beforePinned = parts[0] == "1"
+		beforeCreated, beforeID = parts[1], parts[2]
+		if limit == 0 {
+			limit = 30
+		}
+	}
+	query := `SELECT id,user_id,prompt,aspect_ratio,quality,style,width,height,status,error,duration_ms,mime_type,created_at,file_path,pinned FROM studio_images`
+	conditions := []string{"user_id = $1"}
+	args := []any{user.UserID}
+	if status != "" {
+		conditions = append(conditions, fmt.Sprintf("status = $%d", len(args)+1))
+		args = append(args, status)
+	}
+	if keyword != "" {
+		conditions = append(conditions, fmt.Sprintf("prompt ILIKE $%d", len(args)+1))
+		args = append(args, "%"+escapeLike(keyword)+"%")
+	}
+	if pinnedOnly {
+		conditions = append(conditions, "pinned = TRUE")
+	}
+	if beforeCreated != "" {
+		conditions = append(conditions, fmt.Sprintf("(pinned < $%d OR (pinned = $%d AND (created_at < $%d OR (created_at = $%d AND id < $%d))))", len(args)+1, len(args)+1, len(args)+2, len(args)+2, len(args)+3))
+		args = append(args, beforePinned, beforeCreated, beforeID)
+	}
+	query += " WHERE " + strings.Join(conditions, " AND ") + " ORDER BY pinned DESC, created_at DESC, id DESC"
+	if limit > 0 {
+		query += fmt.Sprintf(" LIMIT $%d", len(args)+1)
+		args = append(args, limit+1)
+	}
+	rows, err := a.Pool.Query(r.Context(), query, args...)
 	if err != nil {
 		httpx.Error(w, 500, "服务器错误")
 		return
 	}
-	defer rows.Close()
+	type studioRow struct {
+		id, uid, prompt, aspect, quality, style, status, created string
+		width, height, duration                                *int
+		errText, mimeType, filePath                            *string
+		pinned                                                 bool
+	}
+	var items []studioRow
+	for rows.Next() {
+		var item studioRow
+		if scanErr := rows.Scan(&item.id, &item.uid, &item.prompt, &item.aspect, &item.quality, &item.style, &item.width, &item.height, &item.status, &item.errText, &item.duration, &item.mimeType, &item.created, &item.filePath, &item.pinned); scanErr != nil {
+			continue
+		}
+		items = append(items, item)
+	}
+	rows.Close()
+	hasMore := limit > 0 && len(items) > limit
+	if hasMore {
+		items = items[:limit]
+	}
+	ids := make([]string, 0, len(items))
+	for _, item := range items {
+		ids = append(ids, item.id)
+	}
 	refs := map[string][]map[string]any{}
-	rrows, err := a.Pool.Query(r.Context(), `SELECT id, studio_image_id FROM studio_image_references WHERE user_id=$1 ORDER BY sort_order ASC`, user.UserID)
-	if err == nil {
+	if len(ids) > 0 {
+		rrows, refErr := a.Pool.Query(r.Context(), `SELECT id, studio_image_id FROM studio_image_references WHERE user_id=$1 AND studio_image_id = ANY($2) ORDER BY sort_order ASC, id ASC`, user.UserID, ids)
+		if refErr == nil {
+			for rrows.Next() {
+				var id, imageID string
+				if scanErr := rrows.Scan(&id, &imageID); scanErr == nil {
+					refs[imageID] = append(refs[imageID], map[string]any{"id": id, "url": "/api/studio/images/" + imageID + "/references/" + id, "thumbUrl": "/api/studio/images/" + imageID + "/references/" + id + "/thumb"})
+				}
+			}
+			rrows.Close()
+		}
+	}
+	list := []any{}
+	for _, item := range items {
+		ref := refs[item.id]
+		if ref == nil {
+			ref = []map[string]any{}
+		}
+		list = append(list, studioDTO(item.id, item.uid, item.prompt, item.aspect, item.quality, item.style, item.width, item.height, item.status, item.errText, item.duration, item.mimeType, item.created, ref, item.pinned))
+	}
+	httpx.WriteJSON(w, 200, map[string]any{"images": list, "hasMore": hasMore})
+}
+
+func (a *App) studioPatch(w http.ResponseWriter, r *http.Request) {
+	user := authFrom(r)
+	id := r.PathValue("id")
+	body := httpx.ReadJSON(r, 4<<10)
+	raw, ok := body["pinned"]
+	if !ok {
+		httpx.Error(w, 400, "缺少 pinned 字段")
+		return
+	}
+	pinned, ok := raw.(bool)
+	if !ok {
+		httpx.Error(w, 400, "pinned 必须为布尔值")
+		return
+	}
+	tag, err := a.Pool.Exec(r.Context(), `UPDATE studio_images SET pinned=$1 WHERE id=$2 AND user_id=$3`, pinned, id, user.UserID)
+	if err != nil {
+		httpx.Error(w, 500, "操作失败")
+		return
+	}
+	if tag.RowsAffected() == 0 {
+		httpx.Error(w, 404, "记录不存在")
+		return
+	}
+	dto, found, err := a.studioItemDTO(r.Context(), user.UserID, id)
+	if err != nil || !found {
+		httpx.Error(w, 500, "操作失败")
+		return
+	}
+	httpx.WriteJSON(w, 200, map[string]any{"ok": true, "image": dto})
+}
+
+func (a *App) studioItemDTO(ctx context.Context, userID, id string) (map[string]any, bool, error) {
+	var uid, prompt, aspect, quality, style, status, created string
+	var width, height, duration *int
+	var errText, mimeType, filePath *string
+	var pinned bool
+	err := a.Pool.QueryRow(ctx, `SELECT user_id,prompt,aspect_ratio,quality,style,width,height,status,error,duration_ms,mime_type,created_at,file_path,pinned FROM studio_images WHERE id=$1 AND user_id=$2`, id, userID).
+		Scan(&uid, &prompt, &aspect, &quality, &style, &width, &height, &status, &errText, &duration, &mimeType, &created, &filePath, &pinned)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	refs := []map[string]any{}
+	rrows, refErr := a.Pool.Query(ctx, `SELECT id FROM studio_image_references WHERE studio_image_id=$1 AND user_id=$2 ORDER BY sort_order ASC, id ASC`, id, userID)
+	if refErr == nil {
 		for rrows.Next() {
-			var id, imageID string
-			if err := rrows.Scan(&id, &imageID); err == nil {
-				refs[imageID] = append(refs[imageID], map[string]any{"id": id, "url": "/api/studio/images/" + imageID + "/references/" + id, "thumbUrl": "/api/studio/images/" + imageID + "/references/" + id + "/thumb"})
+			var refID string
+			if scanErr := rrows.Scan(&refID); scanErr == nil {
+				refs = append(refs, map[string]any{"id": refID, "url": "/api/studio/images/" + id + "/references/" + refID, "thumbUrl": "/api/studio/images/" + id + "/references/" + refID + "/thumb"})
 			}
 		}
 		rrows.Close()
 	}
-	list := []any{}
-	for rows.Next() {
-		var id, uid, prompt, aspect, quality, style, status, created string
-		var width, height, duration *int
-		var errText, mimeType, filePath *string
-		if err := rows.Scan(&id, &uid, &prompt, &aspect, &quality, &style, &width, &height, &status, &errText, &duration, &mimeType, &created, &filePath); err != nil {
-			continue
-		}
-		ref := refs[id]
-		if ref == nil {
-			ref = []map[string]any{}
-		}
-		list = append(list, studioDTO(id, uid, prompt, aspect, quality, style, width, height, status, errText, duration, mimeType, created, ref))
-	}
-	httpx.WriteJSON(w, 200, map[string]any{"images": list})
+	return studioDTO(id, uid, prompt, aspect, quality, style, width, height, status, errText, duration, mimeType, created, refs, pinned), true, nil
 }
 
-func studioDTO(id, userID, prompt, aspect, quality, style string, width, height *int, status string, errText *string, duration *int, mimeType *string, created string, refs []map[string]any) map[string]any {
+func studioDTO(id, userID, prompt, aspect, quality, style string, width, height *int, status string, errText *string, duration *int, mimeType *string, created string, refs []map[string]any, pinned bool) map[string]any {
 	var fileURL any
 	if status == "succeeded" {
 		fileURL = "/api/studio/images/" + id + "/file"
 	}
-	return map[string]any{"id": id, "user_id": userID, "prompt": prompt, "aspect_ratio": aspect, "quality": quality, "style": style, "width": width, "height": height, "status": status, "error": errText, "duration_ms": duration, "mime_type": mimeType, "created_at": created, "file_url": fileURL, "references": refs}
+	return map[string]any{"id": id, "user_id": userID, "prompt": prompt, "aspect_ratio": aspect, "quality": quality, "style": style, "width": width, "height": height, "status": status, "error": errText, "duration_ms": duration, "mime_type": mimeType, "created_at": created, "file_url": fileURL, "references": refs, "pinned": pinned}
 }
 
 func (a *App) studioDelete(w http.ResponseWriter, r *http.Request) {
@@ -405,8 +568,8 @@ func (a *App) studioReference(w http.ResponseWriter, r *http.Request) {
 func (a *App) studioFile(w http.ResponseWriter, r *http.Request) {
 	user := authFrom(r)
 	var path, mimeType *string
-	var status string
-	err := a.Pool.QueryRow(r.Context(), `SELECT file_path, mime_type, status FROM studio_images WHERE id=$1 AND user_id=$2`, r.PathValue("id"), user.UserID).Scan(&path, &mimeType, &status)
+	var status, prompt, created string
+	err := a.Pool.QueryRow(r.Context(), `SELECT file_path, mime_type, status, prompt, created_at FROM studio_images WHERE id=$1 AND user_id=$2`, r.PathValue("id"), user.UserID).Scan(&path, &mimeType, &status, &prompt, &created)
 	if err != nil || status != "succeeded" || path == nil {
 		httpx.Error(w, 404, "文件不存在")
 		return
@@ -415,7 +578,53 @@ func (a *App) studioFile(w http.ResponseWriter, r *http.Request) {
 	if mimeType != nil {
 		mt = *mimeType
 	}
-	streamStored(w, r, *path, mt, "inline")
+	disposition := "inline"
+	if r.URL.Query().Get("download") != "" {
+		if formatted := mime.FormatMediaType("attachment", map[string]string{"filename": studioDownloadName(created, prompt, mt)}); formatted != "" {
+			disposition = formatted
+		} else {
+			disposition = "attachment"
+		}
+	}
+	streamStored(w, r, *path, mt, disposition)
+}
+
+func studioDownloadName(created, prompt, mimeType string) string {
+	stamp := "image"
+	if t, err := time.Parse(time.RFC3339Nano, created); err == nil {
+		stamp = t.Format("20060102-150405")
+	}
+	var b strings.Builder
+	runes := 0
+	for _, r := range strings.TrimSpace(prompt) {
+		if r < 0x20 || r == 0x7f || strings.ContainsRune(`/\:*?"<>|`, r) {
+			r = '-'
+		}
+		if r == '\n' || r == '\r' || r == '\t' || r == ' ' {
+			r = '-'
+		}
+		if b.Len() > 0 || r != '-' {
+			if runes >= 20 {
+				break
+			}
+			b.WriteRune(r)
+			runes++
+		}
+	}
+	snippet := strings.Trim(b.String(), "-")
+	name := "chat-lite-" + stamp
+	if snippet != "" {
+		name += "-" + snippet
+	}
+	switch strings.ToLower(mimeType) {
+	case "image/jpeg":
+		name += ".jpg"
+	case "image/webp":
+		name += ".webp"
+	default:
+		name += ".png"
+	}
+	return name
 }
 
 func streamStored(w http.ResponseWriter, r *http.Request, path, mimeType, disposition string) {

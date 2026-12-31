@@ -5,7 +5,8 @@ import type { MessageDTO } from '../../shared/types';
 import MarkdownMessage from '../messages/MarkdownMessage';
 import InlineMessageEditor from './InlineMessageEditor';
 import MessageActions from './MessageActions';
-import { splitUserMessage } from './messageContent';
+import MessageAttachments from './MessageAttachments';
+import { composeUserMessage, copyMessageWithAttachments, splitUserMessage, structuredMessageAttachments } from './messageContent';
 
 function visibleContent(message: MessageDTO): string {
   if (message.role === 'assistant') {
@@ -45,6 +46,11 @@ function messageOffset(root: HTMLElement, id: string) {
   const safeId = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(id) : id.replace(/"/g, '\\"');
   const node = root.querySelector<HTMLElement>(`[data-message-id="${safeId}"]`);
   return node ? node.offsetTop : null;
+}
+
+function messageDisplayTarget(row: Element | null | undefined) {
+  const bubble = row?.querySelector<HTMLElement>('.bubble');
+  return bubble?.getClientRects().length ? bubble : row?.querySelector<HTMLElement>('.message-attachments');
 }
 
 function describeMessageChange(previousIds: string[], nextIds: string[]) {
@@ -142,7 +148,8 @@ export default function MessageList({ messages, conversationId, storageKey, scro
 
     const latest = messages[messages.length - 1];
     const cardsSignature = latest?.executionCards?.map(card => `${card.executionId}:${card.status}:${card.durationMs}:${card.code?.length || 0}:${card.output?.length || 0}:${card.sourceSnapshots?.length || 0}:${card.showCode}:${card.showStdout}:${card.showStderr}:${card.truncated}:${card.oomKilled}:${card.infrastructureError || ''}`).join('|') || '';
-    const signature = `${conversationId}:${scrollIntent}:${messages.length}:${latest?.id || 'empty'}:${latest?.content?.length || 0}:${cardsSignature}`;
+    const attachmentSignature = latest?.attachments?.map(attachment => attachment.public_path).join('|') || '';
+    const signature = `${conversationId}:${scrollIntent}:${messages.length}:${latest?.id || 'empty'}:${latest?.content?.length || 0}:${cardsSignature}:${attachmentSignature}`;
     const remember = () => {
       const firstId = nextIds[0];
       anchorRef.current = {
@@ -338,7 +345,7 @@ export default function MessageList({ messages, conversationId, storageKey, scro
       edgeQuietUntilRef.current = performance.now() + (reduce ? 50 : 900);
       autoFollowRef.current = false;
       messageNode.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
-      const bubble = messageNode.querySelector<HTMLElement>('.bubble');
+      const bubble = messageDisplayTarget(messageNode);
       if (!bubble) {
         restoredConversationRef.current = conversationId;
         completeOnce(true);
@@ -377,7 +384,8 @@ export default function MessageList({ messages, conversationId, storageKey, scro
     if (!latest || latest.id === lastAnimatedId.current) return;
     lastAnimatedId.current = latest.id;
     const safeId = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(latest.id) : latest.id.replace(/"/g, '\\"');
-    const node = rootRef.current?.querySelector(`[data-message-id="${safeId}"] .bubble`);
+    const row = rootRef.current?.querySelector(`[data-message-id="${safeId}"]`);
+    const node = messageDisplayTarget(row);
     if (!node || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     gsap.fromTo(node, { autoAlpha: 0, y: 10, scale: 0.985 }, { autoAlpha: 1, y: 0, scale: 1, duration: 0.28, ease: 'power2.out' });
   }, { scope: rootRef, dependencies: [messages], revertOnUpdate: true });
@@ -385,19 +393,30 @@ export default function MessageList({ messages, conversationId, storageKey, scro
   return (
     <div className="messages" ref={rootRef}>
       {messages.map(message => {
-        const copyText = visibleContent(message);
         const isUser = message.role === 'user';
+        const isAssistant = message.role === 'assistant';
         const isEditing = isUser && editingMessageId === message.id;
-        const showActions = (isUser || message.role === 'assistant') && message.status !== 'streaming' && (isUser || copyText.length > 0);
-        const editable = isUser ? splitUserMessage(message) : undefined;
+        const userParts = isUser ? splitUserMessage(message) : undefined;
+        const attachments = userParts?.attachments ?? (isAssistant ? structuredMessageAttachments(message) : []);
+        const streaming = message.status === 'streaming';
+        const attachmentPaths = attachments.length ? new Set(attachments.map(attachment => attachment.src)) : undefined;
+        const visibleText = visibleContent(message);
+        const copyText = userParts?.references.length ? composeUserMessage(userParts.text, userParts.references)
+          : isAssistant && !streaming ? copyMessageWithAttachments(visibleText, attachments) : visibleText;
+        const showActions = (isUser || isAssistant) && !streaming && (isUser || copyText.length > 0);
+        const content = userParts?.text ?? String(message.content || '');
+        const executionCards = isAssistant ? message.executionCards : undefined;
+        const showBubble = isEditing || !attachments.length || Boolean(content.trim() || executionCards?.length);
         return (
           <div className={`msg ${message.role} ${isEditing ? 'is-editing' : ''}`} data-message-id={message.id} key={message.id}>
             <div className="msg-row">
-              <div className={`bubble ${isEditing ? 'inline-edit-bubble' : ''}`}>
-                {isEditing && editable
-                  ? <InlineMessageEditor initialText={editable.text} images={editable.images} disabled={editorDisabled} onCancel={onCancelEdit} onConfirm={text => onConfirmEdit(message, text)} />
-                  : <MarkdownMessage content={message.content || (message.status === 'streaming' && !message.executionCards?.length ? '...' : '')} streaming={message.status === 'streaming'} executionCards={message.role === 'assistant' ? message.executionCards : undefined} onImageClick={onImageClick} />}
-              </div>
+              {isUser && !isEditing && <MessageAttachments attachments={attachments} placement="user" onImageClick={onImageClick} />}
+              {showBubble && <div className={`bubble${isEditing ? ' inline-edit-bubble' : attachments.length ? ' bubble-with-attachments' : ''}`}>
+                {isEditing && userParts
+                  ? <InlineMessageEditor initialText={userParts.text} attachments={attachments} disabled={editorDisabled} onCancel={onCancelEdit} onConfirm={text => onConfirmEdit(message, text)} onImageClick={onImageClick} />
+                  : <MarkdownMessage content={content || (streaming && !executionCards?.length ? '...' : '')} streaming={streaming} executionCards={executionCards} attachmentPaths={attachmentPaths} onImageClick={onImageClick} />}
+              </div>}
+              {isAssistant && <MessageAttachments attachments={attachments} placement="assistant" onImageClick={onImageClick} />}
               {showActions && !isEditing && <MessageActions text={copyText} isUser={isUser} disabled={actionsDisabled} onEdit={() => onEdit(message)} onDelete={() => onDelete(message)} />}
             </div>
           </div>

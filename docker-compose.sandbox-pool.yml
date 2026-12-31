@@ -1,0 +1,35 @@
+services:
+  sandbox-broker:
+    image: chat-lite-sandbox-control
+    command: ["/app/sandbox-broker", "-cluster-config", "/etc/chat-lite/sandbox-worker/config.json"]
+    restart: unless-stopped
+    network_mode: host
+    cap_add:
+      - SYS_ADMIN
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /var/lib/chat-lite/table-sandbox:/run/table-sandbox
+      - /etc/chat-lite/sandbox-worker:/etc/chat-lite/sandbox-worker:ro
+    healthcheck:
+      test: ["CMD", "sh", "-c", "test -S /run/table-sandbox/table-sandbox.sock"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+      start_period: 60s
+
+  sandbox-gateway:
+    image: chat-lite-sandbox-control
+    command: ["/app/sandbox-gateway", "-config", "/etc/chat-lite/sandbox-gateway/config.json"]
+    restart: unless-stopped
+    network_mode: host
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "/app/sandbox-gateway", "-config", "/etc/chat-lite/sandbox-gateway/config.json", "-healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+      start_period: 10s
+    volumes:
+      - /etc/chat-lite/sandbox-gateway:/etc/chat-lite/sandbox-gateway:ro

@@ -1,0 +1,64 @@
+.auth {
+  background: radial-gradient(ellipse at 28% 0%, color-mix(in srgb, var(--primary) 12%, var(--canvas)), transparent 64%),
+    var(--surface-soft);
+}
+
+.auth::before { border-color: var(--hairline); }
+
+.auth .auth-card {
+  animation: none;
+  background: linear-gradient(160deg, #fffdf9, var(--canvas) 68%);
+  backdrop-filter: none;
+  box-shadow: 0 1px 2px rgba(44, 31, 20, 0.05), 0 16px 44px rgba(44, 31, 20, 0.09);
+}
+
+.auth .auth-field { color: var(--body); }
+.auth input::placeholder { color: var(--muted); }
+
+.auth input:focus {
+  background: #fff;
+  border-color: var(--primary-active);
+  box-shadow: none;
+}
+
+.auth :is(input, button):focus-visible {
+  outline: 2px solid var(--primary-active);
+  outline-offset: 2px;
+}
+
+.auth form button:not(:disabled) { background-color: var(--primary-active); }
+.auth form button:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--primary-active) 84%, var(--ink));
+}
+
+.auth form button:active:not(:disabled) {
+  background-color: color-mix(in srgb, var(--primary-active) 72%, var(--ink));
+  transform: none;
+}
+
+.auth form button:disabled {
+  background-color: var(--primary-disabled);
+  color: var(--body);
+}
+
+.auth .link:hover:not(:disabled) {
+  background-color: var(--surface-soft);
+  border-color: var(--primary);
+}
+
+.auth .link:active:not(:disabled) {
+  background-color: var(--surface-card);
+  transform: none;
+}
+
+.auth .error { color: color-mix(in srgb, var(--error) 77%, var(--ink)); }
+
+.auth .auth-success {
+  background-color: color-mix(in srgb, var(--success) 11%, var(--canvas));
+  border-color: color-mix(in srgb, var(--success) 38%, var(--hairline));
+  color: color-mix(in srgb, var(--success) 45%, var(--ink));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth :is(input, button) { transition: none; }
+}

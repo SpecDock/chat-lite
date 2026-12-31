@@ -109,7 +109,7 @@ func TestPrefixDropsToolProtocolAndKeepsRequestRef(t *testing.T) {
 	messages := PrefixMessages("已写入 output/a.py", []HistoryItem{
 		{Role: "user", Content: "继续\n\n![image](/api/files/att_2)", Status: "completed"},
 		{Role: "assistant", Content: "<think>secret</think>好的", Status: "completed"},
-	})
+	}, "")
 	if len(messages) != 4 {
 		t.Fatalf("len=%d", len(messages))
 	}

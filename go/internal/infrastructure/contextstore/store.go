@@ -14,7 +14,13 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-const lockPX = 30000
+const (
+	lockPX = 30000
+	// ctx 键是 PostgreSQL 事务快照之上的缓存：每次 SaveCAS / Warm 续期，
+	// 过期后下一轮 loadPrior 会自动从 PostgreSQL 当前快照重新装载。
+	// 锁键有独立的 30 秒续租，不受此 TTL 影响。
+	contextTTL = 24 * time.Hour
+)
 
 var renewScript = redis.NewScript(`
 if redis.call("GET", KEYS[1]) == ARGV[1] then
@@ -35,11 +41,15 @@ local key = KEYS[1]
 local expected = tonumber(ARGV[1])
 local updated = ARGV[2]
 local messages = ARGV[3]
-if expected == nil then
+local ttl = tonumber(ARGV[4])
+if expected == nil or ttl == nil or ttl <= 0 then
   return {0, 0}
 end
 local function build(version)
   return string.format('{"version":%d,"updated_unix":%s,"messages":%s}', version, updated, messages)
+end
+local function store(version)
+  redis.call("SET", key, build(version), "PX", ttl)
 end
 local raw = redis.call("GET", key)
 if raw == false then
@@ -47,7 +57,7 @@ if raw == false then
     return {0, 0}
   end
   local created = expected + 1
-  redis.call("SET", key, build(created))
+  store(created)
   return {created, 1}
 end
 local ok, doc = pcall(cjson.decode, raw)
@@ -59,7 +69,7 @@ if stored == nil or stored ~= expected then
   return {0, 0}
 end
 local newVersion = expected + 1
-redis.call("SET", key, build(newVersion))
+store(newVersion)
 	return {newVersion, 1}
 `)
 
@@ -96,7 +106,7 @@ local stored = tonumber(dbv)
 if stored == nil or stored ~= version then
   return 0
 end
-if now - updated < idle then
+if now - updated <= idle then
   return 0
 end
 redis.call("DEL", ctxKey)
@@ -247,6 +257,7 @@ func (s *Store) SaveCAS(ctx context.Context, conversationID string, expectedVers
 		expectedVersion,
 		strconv.FormatInt(updatedUnix, 10),
 		string(msg),
+		contextTTL.Milliseconds(),
 	).Slice()
 	if err != nil {
 		return 0, false, err
@@ -274,7 +285,7 @@ func (s *Store) Warm(ctx context.Context, conversationID string, version int, up
 	if err != nil {
 		return err
 	}
-	_, err = rdb.Do(ctx, "SET", ctxKey(conversationID), payload, "NX").Result()
+	_, err = rdb.Do(ctx, "SET", ctxKey(conversationID), payload, "NX", "PX", contextTTL.Milliseconds()).Result()
 	if errors.Is(err, redis.Nil) {
 		return nil
 	}

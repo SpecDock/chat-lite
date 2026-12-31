@@ -155,6 +155,9 @@ func runBash(ctx context.Context, pool *pgxpool.Pool, in Input, work *scratch, a
 	if tag.RowsAffected() != 1 {
 		return executionFailure("bash", errScratch("会话不存在或不属于当前用户"))
 	}
+	// Observe the workspace immediately before this command, after any restore
+	// and earlier tools. A failed observation must not imply an empty directory.
+	baseline, baselineErr := work.captureOutputBaseline(ctx)
 	started := time.Now()
 	result, runErr := sandbox.ExecBashSession(ctx, in.ConversationID, sandbox.BashRequest{Command: command, Cwd: cwd, TimeoutSeconds: timeout})
 	if result.Status == "" {
@@ -193,12 +196,12 @@ func runBash(ctx context.Context, pool *pgxpool.Pool, in Input, work *scratch, a
 	// from failed commands, but never after an unconfirmed cleanup/infra failure.
 	note := ""
 	if result.InfrastructureError == "" {
-		work.syncBucket("output")
-		var saveErr error
-		note, saveErr = publishBashOutputs(finishCtx, pool, in, work)
-		if saveErr != nil {
-			note = "产物发布失败：" + saveErr.Error()
+		if baselineErr == nil {
+			note = publishBashOutputs(finishCtx, pool, in, work, baseline)
+		} else {
+			note = "无法确认产物变更：" + baselineErr.Error()
 		}
+		work.syncBucket("output")
 	}
 	raw, _ := json.Marshal(record)
 	return string(raw) + "\n" + note, nil, []Event{{Type: "think", Text: "bash 执行状态：" + result.Status}}

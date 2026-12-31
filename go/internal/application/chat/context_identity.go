@@ -18,7 +18,7 @@ func initialMessages(ctx context.Context, pool *pgxpool.Pool, in Input) ([]any, 
 			lastUserID = item.ID
 		}
 	}
-	if snapshotMatchesPrompt(in.Prior) {
+	if snapshotMatchesPrompt(in.Prior, in.CustomSystemPrompt) {
 		head := in.Prior[0].(map[string]any)
 		identity, ok := head[contextIdentityKey].(map[string]any)
 		if ok && identity["format"] == "1" && identity["last_user_message_id"] == lastUserID && lastUserID != "" {
@@ -62,7 +62,7 @@ func initialMessages(ctx context.Context, pool *pgxpool.Pool, in Input) ([]any, 
 			return nil, err
 		}
 	}
-	return PrefixMessages(in.Summary, history), nil
+	return PrefixMessages(in.Summary, history, in.CustomSystemPrompt), nil
 }
 
 func markAcceptedUser(messages []any, userMessageID string) {

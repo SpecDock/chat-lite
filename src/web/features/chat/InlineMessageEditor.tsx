@@ -1,27 +1,29 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Save, X } from 'lucide-react';
 import { gsap } from 'gsap';
-import type { MessageImage } from './messageContent';
+import type { MessageAttachment } from './messageContent';
+import MessageAttachments from './MessageAttachments';
 
 type Props = {
   initialText: string;
-  images: MessageImage[];
+  attachments: readonly MessageAttachment[];
   disabled?: boolean;
   onCancel: () => void;
   onConfirm: (text: string) => void;
+  onImageClick?: (src: string, alt: string) => void;
 };
 
 function reducedMotion() {
   return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-export default function InlineMessageEditor({ initialText, images, disabled, onCancel, onConfirm }: Props) {
+export default function InlineMessageEditor({ initialText, attachments, disabled, onCancel, onConfirm, onImageClick }: Props) {
   const [text, setText] = useState(initialText);
   const [closing, setClosing] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const finishRef = useRef<(() => void) | null>(null);
-  const canConfirm = Boolean(text.trim() || images.length);
+  const canConfirm = Boolean(text.trim() || attachments.length);
 
   useLayoutEffect(() => {
     const node = rootRef.current;
@@ -50,9 +52,7 @@ export default function InlineMessageEditor({ initialText, images, disabled, onC
 
   return (
     <div className="inline-message-editor" ref={rootRef}>
-      {images.length > 0 && <div className="inline-editor-images" aria-label="原消息图片">
-        {images.map(image => <img key={image.src} src={image.src} alt={image.alt} />)}
-      </div>}
+      <MessageAttachments attachments={attachments} placement="editor" onImageClick={onImageClick} />
       <textarea
         ref={textareaRef}
         rows={5}

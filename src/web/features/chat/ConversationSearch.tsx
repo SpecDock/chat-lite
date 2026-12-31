@@ -247,18 +247,16 @@ export default function ConversationSearch({ open, triggerRef, onClose, onSelect
       });
       gsap.to(backdrop, { autoAlpha: 0, duration: 0.2, ease: 'power1.in', onComplete: finishClose });
     } else {
-      gsap.fromTo(backdrop, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.2, ease: 'power1.out' });
+      gsap.fromTo(backdrop, { opacity: 0 }, { opacity: 1, duration: 0.18, ease: 'power1.out' });
       gsap.fromTo(panel, {
-        autoAlpha: 0,
-        x: mobile ? 14 : 0,
-        y: mobile ? 0 : 8,
-        scale: mobile ? 1 : 0.975,
+        opacity: 0,
+        x: mobile ? 8 : 0,
+        y: mobile ? 0 : 6,
       }, {
-        autoAlpha: 1,
+        opacity: 1,
         x: 0,
         y: 0,
-        scale: 1,
-        duration: 0.24,
+        duration: 0.2,
         ease: 'power2.out',
       });
     }
@@ -305,13 +303,11 @@ export default function ConversationSearch({ open, triggerRef, onClose, onSelect
 
   useGSAP(() => {
     if (!initialBatch || reducedMotion()) return;
-    const nodes = resultsRef.current?.querySelectorAll('.conversation-search-result');
-    if (!nodes?.length) return;
-    gsap.fromTo(nodes, { autoAlpha: 0, y: 6 }, {
-      autoAlpha: 1,
-      y: 0,
-      duration: 0.2,
-      stagger: 0.025,
+    const list = resultsRef.current?.querySelector('.conversation-search-list');
+    if (!list) return;
+    gsap.fromTo(list, { opacity: 0.72 }, {
+      opacity: 1,
+      duration: 0.14,
       ease: 'power2.out',
     });
   }, { scope: resultsRef, dependencies: [initialBatch], revertOnUpdate: true });

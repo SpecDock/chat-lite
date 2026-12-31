@@ -23,6 +23,12 @@ type Usage struct {
 	CachedTokens              *int
 }
 
+// PromptUsage only reflects explicitly reported counts, unlike account Usage.
+type PromptUsage struct {
+	PromptTokens *int
+	CachedTokens *int
+}
+
 type ToolCall struct {
 	ID        string
 	Name      string
@@ -73,8 +79,10 @@ func MaxAttempts() int {
 	return n
 }
 
-func Stream(ctx context.Context, body map[string]any, replay map[string]string) (*bufio.Reader, func(), error) {
-	res, err := post(ctx, body, replay, true)
+// onAccepted observes the read-only payload of the request that returned 2xx.
+// In particular, it never sees a rejected cache attempt before fallback.
+func Stream(ctx context.Context, body map[string]any, replay map[string]string, onAccepted func(map[string]any)) (*bufio.Reader, func(), error) {
+	res, err := post(ctx, body, replay, onAccepted)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -82,7 +90,7 @@ func Stream(ctx context.Context, body map[string]any, replay map[string]string) 
 }
 
 func Complete(ctx context.Context, body map[string]any) (map[string]any, error) {
-	res, err := post(ctx, body, nil, false)
+	res, err := post(ctx, body, nil, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +103,7 @@ func Complete(ctx context.Context, body map[string]any) (map[string]any, error) 
 	return out, nil
 }
 
-func post(ctx context.Context, body map[string]any, replay map[string]string, stream bool) (*http.Response, error) {
+func post(ctx context.Context, body map[string]any, replay map[string]string, onAccepted func(map[string]any)) (*http.Response, error) {
 	if APIKey() == "" {
 		return nil, fmt.Errorf("未配置模型 API Key：请设置 MODEL_API_KEY 或 OPENAI_API_KEY")
 	}
@@ -113,6 +121,9 @@ func post(ctx context.Context, body map[string]any, replay map[string]string, st
 		return nil, err
 	}
 	if res.StatusCode >= 200 && res.StatusCode < 300 {
+		if onAccepted != nil {
+			onAccepted(payload)
+		}
 		return res, nil
 	}
 	raw, _ := io.ReadAll(res.Body)
@@ -123,6 +134,9 @@ func post(ctx context.Context, body map[string]any, replay map[string]string, st
 			return nil, err
 		}
 		if res.StatusCode >= 200 && res.StatusCode < 300 {
+			if onAccepted != nil {
+				onAccepted(cloned)
+			}
 			return res, nil
 		}
 		raw, _ = io.ReadAll(res.Body)
@@ -200,12 +214,13 @@ func replayKey(content, toolCalls any) string {
 	return string(raw)
 }
 
-func ReadDeltas(reader *bufio.Reader, onText func(string)) ([]Delta, error) {
+func ReadDeltas(reader *bufio.Reader, onText func(string)) ([]Delta, PromptUsage, error) {
 	var calls = map[int]*ToolCall{}
 	var order []int
 	var text strings.Builder
 	var reasoning strings.Builder
 	var usage *Usage
+	var promptUsage PromptUsage
 	var finish string
 	for {
 		line, err := reader.ReadString('\n')
@@ -220,6 +235,7 @@ func ReadDeltas(reader *bufio.Reader, onText func(string)) ([]Delta, error) {
 				if json.Unmarshal([]byte(data), &chunk) == nil {
 					if u := usageFrom(chunk); u != nil {
 						usage = u
+						promptUsage.observe(chunk)
 					}
 					choices, _ := chunk["choices"].([]any)
 					if len(choices) > 0 {
@@ -277,12 +293,12 @@ func ReadDeltas(reader *bufio.Reader, onText func(string)) ([]Delta, error) {
 				break
 			}
 			if text.Len() > 0 || len(calls) > 0 {
-				return []Delta{{Text: text.String(), ToolCalls: ordered(calls, order), Usage: usage, ReasoningContent: reasoning.String(), Finish: finish}}, err
+				return []Delta{{Text: text.String(), ToolCalls: ordered(calls, order), Usage: usage, ReasoningContent: reasoning.String(), Finish: finish}}, promptUsage, err
 			}
-			return nil, err
+			return nil, promptUsage, err
 		}
 	}
-	return []Delta{{Text: text.String(), ToolCalls: ordered(calls, order), Usage: usage, ReasoningContent: reasoning.String(), Finish: finish}}, nil
+	return []Delta{{Text: text.String(), ToolCalls: ordered(calls, order), Usage: usage, ReasoningContent: reasoning.String(), Finish: finish}}, promptUsage, nil
 }
 
 func ordered(calls map[int]*ToolCall, order []int) []ToolCall {
@@ -320,6 +336,29 @@ func usageFrom(chunk map[string]any) *Usage {
 		usage.Model = ModelName()
 	}
 	return usage
+}
+
+func (u *PromptUsage) observe(chunk map[string]any) {
+	raw, _ := chunk["usage"].(map[string]any)
+	if n := explicitTokenCount(raw["prompt_tokens"]); n != nil {
+		u.PromptTokens = n
+	}
+	details, _ := raw["prompt_tokens_details"].(map[string]any)
+	if n := explicitTokenCount(details["cached_tokens"]); n != nil {
+		u.CachedTokens = n
+	}
+}
+
+func explicitTokenCount(value any) *int {
+	n, ok := value.(float64) // decoded from the provider's JSON
+	if !ok || n < 0 {
+		return nil
+	}
+	count := int(n)
+	if count < 0 || float64(count) != n {
+		return nil
+	}
+	return &count
 }
 
 func num(v any) int {

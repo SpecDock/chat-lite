@@ -1,0 +1,145 @@
+.topbar .menu-button[aria-expanded='true'] {
+  border-color: var(--hairline);
+  background: var(--surface-soft);
+  color: var(--primary-active);
+}
+
+.topbar .menu-button:active:not(:disabled) {
+  background: var(--surface-card);
+  transform: none;
+}
+
+.convs .conv-list > .conv.active {
+  box-shadow: inset 2px 0 var(--primary);
+}
+
+.convs .conv-list > .conv:active {
+  background: color-mix(in srgb, var(--surface-dark-elevated) 92%, var(--on-dark));
+  color: var(--on-dark);
+}
+
+.convs .conversation-menu-trigger[aria-expanded='true'],
+.convs .conversation-menu-trigger:focus-visible {
+  background: rgba(250, 249, 245, 0.1);
+  color: var(--on-dark);
+}
+
+.convs .conv-actions > :is(.studio-nav, .conversation-search-trigger):active:not(:disabled),
+.convs .conversation-menu-trigger:active:not(:disabled) {
+  background: rgba(250, 249, 245, 0.15);
+  transform: none;
+}
+
+.convs .conv-actions > .new-conv:not(:disabled),
+.chat-composer .send-button:not(.sending):not(:disabled),
+.rename-conversation-dialog .conversation-dialog-confirm:not(:disabled) {
+  background: var(--primary-active);
+}
+
+.convs .conv-actions > .new-conv:hover:not(:disabled),
+.chat-composer .send-button:not(.sending):hover:not(:disabled),
+.rename-conversation-dialog .conversation-dialog-confirm:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--primary-active) 88%, var(--ink));
+}
+
+.convs .conv-actions > .new-conv:active:not(:disabled),
+.chat-composer .send-button:not(.sending):active:not(:disabled),
+.rename-conversation-dialog .conversation-dialog-confirm:active:not(:disabled) {
+  background: color-mix(in srgb, var(--primary-active) 76%, var(--ink));
+  transform: none;
+}
+
+.convs .conv-actions > .new-conv:focus-visible { outline-color: var(--on-dark); }
+
+.conversation-actions-overlay .conversation-actions-menu {
+  background: var(--canvas);
+  box-shadow: 0 12px 30px rgba(20, 20, 19, 0.14), 0 2px 6px rgba(20, 20, 19, 0.06);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.conversation-actions-overlay.is-mobile > .conversation-actions-scrim {
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+
+.conversation-actions-overlay .conversation-actions-menu button:focus-visible { outline-color: var(--primary-active); }
+
+.conversation-actions-menu button:active:not(:disabled) { background: var(--surface-cream-strong); }
+.conversation-actions-menu button.danger:active:not(:disabled) {
+  background: color-mix(in srgb, var(--error) 15%, transparent);
+}
+
+.conversation-search .conversation-search-header {
+  background: linear-gradient(180deg, var(--canvas), var(--surface-soft));
+}
+
+.conversation-search .conversation-search-field {
+  transition: border-color 120ms ease, box-shadow 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+
+.conversation-search .conversation-search-field:focus-within { color: var(--primary-active); }
+.conversation-search .conversation-search-result:focus-visible { outline-color: var(--primary-active); }
+.conversation-search .conversation-search-result:active:not(:disabled) { background: var(--surface-card); }
+.conversation-search .conversation-search-result-head time { color: var(--muted); }
+
+.chat-composer > .prompt-card {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.64), 0 1px 3px rgba(20, 20, 19, 0.06);
+  transition: border-color 120ms ease;
+}
+
+.chat-composer > .prompt-card:has(> .prompt-card__field:focus-visible) {
+  outline-offset: -2px;
+}
+
+.chat-composer .chat-composer__tools .upload:active,
+.chat-composer .prompt-card__toolbar :is(.workspace-trigger, .reasoning-effort):active:not(:disabled) {
+  background: var(--surface-card);
+  color: var(--body-strong);
+  transform: none;
+}
+
+.chat-composer .send-button.sending:active:not(:disabled) {
+  background: color-mix(in srgb, var(--surface-dark-elevated) 87%, var(--on-dark));
+  transform: none;
+}
+
+.chat-composer .pending-images button:focus-visible { outline-offset: -2px; }
+.chat-composer .pending-images .attach-thumb__remove:focus-visible { outline-color: var(--on-dark); }
+.chat-composer .pending-images .pending-file:hover:not(:disabled) { background: var(--surface-cream-strong); }
+
+.conversation-dialog .conversation-dialog-header,
+.workspace-dialog .workspace-dialog__header {
+  background: linear-gradient(180deg, var(--canvas), var(--surface-soft));
+}
+
+:is(.conversation-dialog, .delete-message-dialog) .dialog-cancel:active:not(:disabled) {
+  background: color-mix(in srgb, var(--surface-cream-strong) 92%, var(--ink));
+  transform: none;
+}
+
+.conversation-dialog .conversation-dialog-delete:active:not(:disabled),
+.delete-message-dialog .dialog-delete:active:not(:disabled) {
+  box-shadow: inset 0 0 0 2px rgba(20, 20, 19, 0.18);
+  transform: none;
+}
+
+.workspace-dialog .workspace-dialog__eyebrow { color: var(--muted); }
+.workspace-dialog .workspace-file {
+  transition: background-color 120ms ease;
+}
+
+.workspace-dialog .workspace-file:hover:not(:disabled),
+.workspace-dialog .workspace-file:focus-visible { background: var(--surface-card); }
+.workspace-dialog .workspace-file:focus-visible { outline-offset: -2px; }
+.workspace-dialog .workspace-file:active:not(:disabled) {
+  background: var(--surface-cream-strong);
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-composer .send-spinner,
+  .convs .conv-status-spinner,
+  .conversation-actions-focus .conv-status-spinner,
+  .workspace-dialog .workspace-spin { animation: none; }
+}

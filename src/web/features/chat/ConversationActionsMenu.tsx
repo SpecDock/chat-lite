@@ -176,21 +176,18 @@ export default function ConversationActionsMenu({
     } else {
       gsap.fromTo(scrim, { autoAlpha: 0 }, { autoAlpha: 1, duration: reduce ? 0 : 0.16, ease: 'power1.out', overwrite: true });
       if (focusRow) {
-        gsap.fromTo(focusRow, { autoAlpha: 0, scale: 0.992 }, {
+        gsap.fromTo(focusRow, { autoAlpha: 0 }, {
           autoAlpha: 1,
-          scale: 1,
-          duration: reduce ? 0 : 0.18,
+          duration: reduce ? 0 : 0.16,
           ease: 'power2.out',
           overwrite: true,
         });
       }
       gsap.fromTo(menu, {
-        autoAlpha: 0,
-        scale: 0.97,
-        y: placement.direction === 'down' ? -6 : 6,
+        opacity: 0,
+        y: placement.direction === 'down' ? -3 : 3,
       }, {
-        autoAlpha: 1,
-        scale: 1,
+        opacity: 1,
         y: 0,
         duration: reduce ? 0 : 0.18,
         ease: 'power2.out',

@@ -6,6 +6,8 @@ import StreamingCodeBlock from './StreamingCodeBlock';
 import { parseStreamingMarkdown } from './streamingMarkdownParser';
 import { appendReferenceDefinitions, collectMarkdownReferenceDefinitions } from './markdownReferences';
 import { fileTypeIconHtml, isPreviewImage } from './fileTypeIcon';
+import { hideMarkdownAttachments } from './attachmentLinks';
+import { fireDownload } from '../../shared/download';
 
 const md = new MarkdownIt({
   html: false,
@@ -50,8 +52,11 @@ class MarkdownRenderBoundary extends Component<{ fallback: string; children: Rea
   }
 }
 
-function renderMarkdown(content: string) {
-  const html = md.render(content);
+function renderMarkdown(content: string, attachmentPaths?: ReadonlySet<string>) {
+  const env = {};
+  const html = attachmentPaths?.size
+    ? md.renderer.render(hideMarkdownAttachments(md.parse(content, env), attachmentPaths), md.options, env)
+    : md.render(content);
   return DOMPurify.sanitize(html, {
     USE_PROFILES: { html: true },
     ADD_TAGS: ['svg', 'path', 'text'],
@@ -59,22 +64,36 @@ function renderMarkdown(content: string) {
   });
 }
 
-function MarkdownRenderer({ content, onImageClick }: { content: string; onImageClick?: (src: string, alt: string) => void }) {
-  const html = useMemo(() => renderMarkdown(content), [content]);
+type AttachmentDisplay = { attachmentPaths?: ReadonlySet<string>; onImageClick?: (src: string, alt: string) => void };
+
+function MarkdownRenderer({ content, attachmentPaths, onImageClick }: { content: string } & AttachmentDisplay) {
+  const html = useMemo(() => renderMarkdown(content, attachmentPaths), [content, attachmentPaths]);
   const handleClick = (event: MouseEvent<HTMLDivElement>) => {
+    if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+      const anchor = event.target instanceof Element ? event.target.closest('a[download], a.message-file') : null;
+      if (anchor instanceof HTMLAnchorElement) {
+        const href = anchor.getAttribute('href') || '';
+        if (href.includes('download=1') || anchor.hasAttribute('download')) {
+          event.preventDefault();
+          const name = anchor.querySelector('span')?.textContent || anchor.getAttribute('aria-label') || '文件';
+          fireDownload({ url: href, name });
+          return;
+        }
+      }
+    }
     const image = event.target instanceof HTMLImageElement ? event.target : null;
     if (image?.src && onImageClick) onImageClick(image.src, image.alt || '图片预览');
   };
   return <div className="streaming-markdown-block" onClick={handleClick} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
-const MarkdownBlock = memo(function MarkdownBlock({ content, renderContent, onImageClick }: { content: string; renderContent: string; onImageClick?: (src: string, alt: string) => void }) {
+const MarkdownBlock = memo(function MarkdownBlock({ content, renderContent, attachmentPaths, onImageClick }: { content: string; renderContent: string } & AttachmentDisplay) {
   return <MarkdownRenderBoundary fallback={content}>
-    <MarkdownRenderer content={renderContent} onImageClick={onImageClick} />
+    <MarkdownRenderer content={renderContent} attachmentPaths={attachmentPaths} onImageClick={onImageClick} />
   </MarkdownRenderBoundary>;
 });
 
-export default function StreamingMarkdown({ content, streaming, onImageClick }: { content: string; streaming: boolean; onImageClick?: (src: string, alt: string) => void }) {
+export default function StreamingMarkdown({ content, streaming, attachmentPaths, onImageClick }: { content: string; streaming: boolean } & AttachmentDisplay) {
   const blocks = useMemo(() => parseStreamingMarkdown(content), [content]);
   const definitions = useMemo(() => collectMarkdownReferenceDefinitions(md, blocks), [blocks]);
   return <div className="streaming-markdown">
@@ -83,6 +102,7 @@ export default function StreamingMarkdown({ content, streaming, onImageClick }: 
           key={block.key}
           content={block.content}
           renderContent={appendReferenceDefinitions(block.content, definitions)}
+          attachmentPaths={attachmentPaths}
           onImageClick={onImageClick}
         />
       : <StreamingCodeBlock

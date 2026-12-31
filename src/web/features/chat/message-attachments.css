@@ -1,0 +1,112 @@
+.message-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+  max-inline-size: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.message-attachments > li {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.message-attachments--user {
+  justify-content: flex-end;
+  margin-block-end: 3px;
+}
+
+.message-attachments--assistant { margin-block: 4px 2px; }
+
+/* The message may consist entirely of inline references now shown as cards. */
+.bubble-with-attachments:has(> .markdown > .streaming-markdown):not(:has(> .markdown > :not(.streaming-markdown), .streaming-markdown > :not(.streaming-markdown-block:empty))) {
+  display: none;
+}
+
+/* Keep keyboard outlines inside the editor's animated clipping boundary. */
+.message-attachments--editor { padding: 4px 4px 10px; }
+
+.message-attachment {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  max-inline-size: 100%;
+  min-block-size: 44px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-lg);
+  background: var(--canvas);
+  color: var(--ink);
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.message-attachment:hover:not(:disabled) {
+  border-color: var(--primary);
+  background: var(--surface-card);
+  color: var(--ink);
+}
+
+.message-attachment:focus-visible {
+  outline: 2px solid var(--primary-active);
+  outline-offset: 2px;
+}
+
+.message-attachment--thumb {
+  display: block;
+  inline-size: clamp(72px, 15vw, 112px);
+  aspect-ratio: 1;
+  overflow: hidden;
+  padding: 0;
+}
+
+.message-attachments--editor .message-attachment--thumb { inline-size: 60px; }
+
+.message-attachment__preview {
+  display: block;
+  inline-size: 36px;
+  block-size: 36px;
+  flex: none;
+  border-radius: 6px;
+  background: var(--surface-soft);
+  object-fit: cover;
+}
+
+.message-attachment--thumb .message-attachment__preview {
+  inline-size: 100%;
+  block-size: 100%;
+  border-radius: 0;
+}
+
+.message-attachment--card {
+  inline-size: 224px;
+  gap: 8px;
+  padding: 6px 10px 6px 7px;
+}
+
+.message-attachment--card .file-type-icon-wrap,
+.message-attachment__action {
+  display: grid;
+  flex: none;
+  place-items: center;
+  color: var(--muted);
+}
+
+.message-attachment__labels {
+  display: grid;
+  flex: 1;
+  min-inline-size: 0;
+  gap: 2px;
+}
+
+.message-attachment__labels > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.message-attachment__labels strong { font-size: 13px; font-weight: 600; line-height: 1.3; }
+.message-attachment__labels small { color: var(--muted); font-size: 11px; line-height: 1.2; }

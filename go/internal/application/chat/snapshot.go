@@ -13,17 +13,17 @@ import (
 	"chatlite/internal/platform/idgen"
 )
 
-func LoadSnapshot(ctx context.Context, pool *pgxpool.Pool, conversationID, userID string) []any {
-	messages, _ := LoadSnapshotSource(ctx, pool, conversationID, userID)
+func LoadSnapshot(ctx context.Context, pool *pgxpool.Pool, conversationID, userID, customPrompt string) []any {
+	messages, _ := LoadSnapshotSource(ctx, pool, conversationID, userID, customPrompt)
 	return messages
 }
 
-func LoadSnapshotSource(ctx context.Context, pool *pgxpool.Pool, conversationID, userID string) ([]any, int) {
-	messages, version, _ := LoadSnapshotSourceChecked(ctx, pool, conversationID, userID)
+func LoadSnapshotSource(ctx context.Context, pool *pgxpool.Pool, conversationID, userID, customPrompt string) ([]any, int) {
+	messages, version, _ := LoadSnapshotSourceChecked(ctx, pool, conversationID, userID, customPrompt)
 	return messages, version
 }
 
-func LoadSnapshotSourceChecked(ctx context.Context, pool *pgxpool.Pool, conversationID, userID string) ([]any, int, error) {
+func LoadSnapshotSourceChecked(ctx context.Context, pool *pgxpool.Pool, conversationID, userID, customPrompt string) ([]any, int, error) {
 	var raw []byte
 	var source *int
 	err := pool.QueryRow(ctx, `SELECT context_json, source_version FROM conversation_context_snapshots WHERE conversation_id=$1 AND user_id=$2 AND status='current'`, conversationID, userID).Scan(&raw, &source)
@@ -44,7 +44,7 @@ func LoadSnapshotSourceChecked(ctx context.Context, pool *pgxpool.Pool, conversa
 	if err := json.Unmarshal(raw, &messages); err != nil {
 		return nil, version, err
 	}
-	if !snapshotMatchesPrompt(messages) {
+	if !snapshotMatchesPrompt(messages, customPrompt) {
 		return nil, version, nil
 	}
 	return messages, version, nil
@@ -140,7 +140,7 @@ func SaveSnapshotWithSourceVersion(ctx context.Context, pool *pgxpool.Pool, conv
 	return true, nil
 }
 
-func snapshotMatchesPrompt(messages []any) bool {
+func snapshotMatchesPrompt(messages []any, customPrompt string) bool {
 	if len(messages) == 0 {
 		return false
 	}
@@ -148,7 +148,7 @@ func snapshotMatchesPrompt(messages []any) bool {
 	if !ok || first["role"] != "system" {
 		return false
 	}
-	return systemText(first["content"]) == systemPrompt
+	return systemText(first["content"]) == SystemPrompt(customPrompt)
 }
 
 func systemText(content any) string {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import type { AttachmentDTO, ConversationDTO, MessageDTO, SearchMessageResultDTO, UserDTO, WorkspaceFilesDTO } from '../../shared/types';
 import { api, reasoningEffort, streamChat, type ChatStreamData } from '../../shared/api/client';
 import ConversationList from './ConversationList';
@@ -31,6 +31,8 @@ import ImageLightbox from '../messages/ImageLightbox';
 import ImageStudioPage from '../studio/ImageStudioPage';
 import { isExecutionCard } from '../../shared/execution-block';
 import { getUploadValidationError } from '../../shared/upload-types';
+import { useContextUsage } from './useContextUsage';
+import './chat-interactions.css';
 
 const EMPTY_CONVERSATION_KEY = '__none__';
 const TEMPORARY_CONVERSATION_PREFIX = '__temporary__:';
@@ -411,7 +413,7 @@ function safeRemoveItem(key: string) {
 
 function parseEventData(event: MessageEvent) {
   try {
-    return JSON.parse(event.data || '{}') as { conversationId?: string; reason?: string; userMessageId?: string; messageId?: string };
+    return JSON.parse(event.data || '{}') as { conversationId?: string; reason?: string; userMessageId?: string; messageId?: string; turnId?: string };
   } catch {
     return {};
   }
@@ -498,6 +500,9 @@ type Operation = 'send' | 'edit';
 type ActiveTask = ConversationDeltaBufferState & {
   controller: AbortController;
   assistantId: string;
+  serverAssistantId?: string;
+  turnId?: string;
+  streamTerminal?: boolean;
   sentText: string;
   operation: Operation;
   cancelRequested: boolean;
@@ -513,6 +518,7 @@ const deltaFlushScheduler: DeltaFlushScheduler = {
 type Refill = { text: string; key: number };
 type JumpTarget = { conversationId: string; messageId: string };
 type ConversationDialogTarget = { conversation: ConversationDTO; trigger: HTMLButtonElement };
+type WorkspaceState = { data?: WorkspaceFilesDTO; loading: boolean; error?: string };
 
 type StreamOptions = {
   conversationId?: string;
@@ -534,6 +540,7 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
   const storageKey = `chat-lite:last-conversation:${user.id}`;
   const activityStorageKey = `chat-lite:conversation-activity:${user.id}`;
   const studioStorageKey = `chat-lite:studio-open:${user.id}`;
+  const studioSeenKey = `chat-lite:studio-seen-at:${user.id}`;
   const [profile, setProfile] = useState(user);
   const [convs, setConvs] = useState<ConversationDTO[]>([]);
   const [current, setCurrent] = useState<string>();
@@ -553,20 +560,20 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
   const [searchOpen, setSearchOpen] = useState(false);
   const [jumpTarget, setJumpTarget] = useState<JumpTarget>();
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
-  const [workspace, setWorkspace] = useState<WorkspaceFilesDTO>();
-  const [workspaceLoading, setWorkspaceLoading] = useState(false);
-  const [workspaceError, setWorkspaceError] = useState('');
+  const [workspaces, setWorkspaces] = useState<Record<string, WorkspaceState>>({});
   const [imagePreview, setImagePreview] = useState<{ src: string; alt: string }>();
   const [studioOpen, setStudioOpen] = useState(() => safeGetItem(studioStorageKey) === '1');
+  const [studioUnread, setStudioUnread] = useState(false);
   const [scrollIntent, setScrollIntent] = useState<ScrollIntent>(initialScroll);
   const [bottomNonce, setBottomNonce] = useState(0);
   const restoredRef = useRef(false);
   const currentRef = useRef<string | undefined>(undefined);
   const tasksRef = useRef<Map<string, ActiveTask>>(new Map());
-  const stopRequestedRef = useRef(new Set<string>());
+  const stopRequestedRef = useRef(new Map<string, Promise<void>>());
   const keyAliasesRef = useRef<Map<string, string>>(new Map());
   const conversationCreationsRef = useRef<Map<string, Promise<string>>>(new Map());
-  const workspaceRequestRef = useRef(0);
+  const workspaceRequestsRef = useRef(new Map<string, symbol>());
+  const workspaceTurnsRef = useRef(new Map<string, Set<string>>());
   const searchTriggerRef = useRef<HTMLButtonElement | null>(null);
   const searchSelectionRef = useRef(0);
   const messagesByConversationRef = useRef(messagesByConversation);
@@ -1089,6 +1096,8 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
 
   const currentKey = current || EMPTY_CONVERSATION_KEY;
   const currentConversationId = conversationIdForKey(current);
+  const workspace = currentConversationId ? workspaces[currentConversationId] : undefined;
+  const { usage: contextUsage, refresh: refreshContextUsage, acceptStream: acceptContextUsage, forget: forgetContextUsage } = useContextUsage(currentConversationId);
   const messages = messagesByConversation[currentKey] || [];
   const pending = pendingByConversation[currentKey] || [];
   const refill = refillByConversation[currentKey] || { text: '', key: 0 };
@@ -1099,21 +1108,37 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
   const actionsDisabled = interactionBusy || Boolean(editingMessageId) || Boolean(deleteTarget);
   const err = errorsByConversation[currentKey] || '';
 
-  async function loadWorkspace(conversationId = currentConversationId) {
-    if (!conversationId) return;
-    const requestId = ++workspaceRequestRef.current;
-    setWorkspaceLoading(true);
-    setWorkspaceError('');
-    setWorkspace(undefined);
+  const loadWorkspace = useCallback(async (conversationId: string, supersede = false) => {
+    const requests = workspaceRequestsRef.current;
+    if (!supersede && requests.has(conversationId)) return;
+    const request = Symbol();
+    requests.set(conversationId, request);
+    setWorkspaces(cache => ({ ...cache, [conversationId]: { data: cache[conversationId]?.data, loading: true } }));
     try {
       const nextWorkspace = (await api.workspace(conversationId)).workspace;
-      if (requestId === workspaceRequestRef.current && nextWorkspace.conversationId === conversationId) setWorkspace(nextWorkspace);
+      if (requests.get(conversationId) !== request) return;
+      if (nextWorkspace.conversationId !== conversationId) throw new Error('工作区会话不匹配');
+      setWorkspaces(cache => ({ ...cache, [conversationId]: { data: nextWorkspace, loading: false } }));
     } catch (error) {
-      if (requestId === workspaceRequestRef.current) setWorkspaceError(error instanceof Error ? error.message : '工作区读取失败');
+      if (requests.get(conversationId) !== request) return;
+      const message = error instanceof Error ? error.message : '工作区读取失败';
+      setWorkspaces(cache => ({ ...cache, [conversationId]: { data: cache[conversationId]?.data, loading: false, error: message } }));
     } finally {
-      if (requestId === workspaceRequestRef.current) setWorkspaceLoading(false);
+      if (requests.get(conversationId) === request) requests.delete(conversationId);
     }
-  }
+  }, []);
+
+  const refreshWorkspaceAfterTurn = useCallback((conversationId: string, turnId?: string) => {
+    if (turnId) {
+      const turns = workspaceTurnsRef.current.get(conversationId) || new Set<string>();
+      if (turns.has(turnId)) return;
+      turns.add(turnId);
+      if (turns.size > 64) turns.delete(turns.values().next().value!);
+      workspaceTurnsRef.current.set(conversationId, turns);
+    }
+    // A request started before the server finished may not include its outputs.
+    void loadWorkspace(conversationId, true);
+  }, [loadWorkspace]);
 
   function openWorkspace() {
     if (!currentConversationId) return;
@@ -1122,7 +1147,7 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
 
   useEffect(() => {
     if (workspaceOpen && currentConversationId) void loadWorkspace(currentConversationId);
-  }, [workspaceOpen, currentConversationId]);
+  }, [workspaceOpen, currentConversationId, loadWorkspace]);
 
   function bumpTasks() {
     setTaskRevision(revision => revision + 1);
@@ -1301,12 +1326,17 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
   }
 
   function clearDeletedConversation(conversationId: string) {
+    forgetContextUsage(conversationId);
+    workspaceRequestsRef.current.delete(conversationId);
+    workspaceTurnsRef.current.delete(conversationId);
+    setWorkspaces(cache => removeRecordValue(cache, conversationId));
     removeConversationState(conversationId);
     if (currentRef.current === conversationId) {
       currentRef.current = undefined;
       keyAliasesRef.current.delete(EMPTY_CONVERSATION_KEY);
       safeRemoveItem(storageKey);
       setCurrent(undefined);
+      setWorkspaceOpen(false);
     }
   }
 
@@ -1370,6 +1400,34 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
     applyMessageActivity(conversationId, result.messages);
     return merged;
   };
+
+  async function reconcileLostTerminal(conversationId: string, task: ActiveTask) {
+    const { serverAssistantId, turnId } = task;
+    if (!serverAssistantId || task.streamTerminal) return;
+    const isPending = () => !task.controller.signal.aborted &&
+      !(turnId && workspaceTurnsRef.current.get(conversationId)?.has(turnId)) &&
+      conversationId in messagesByConversationRef.current &&
+      !tasksRef.current.has(conversationId);
+    // A failed reader is not a server terminal event. Check the acknowledged
+    // assistant row rather than taking a workspace snapshot before publication.
+    for (const delay of [1000, 2000, 4000, 8000, 16000]) {
+      if (!isPending()) return;
+      await new Promise<void>(resolve => window.setTimeout(resolve, delay));
+      if (!isPending()) return;
+      try {
+        const { messages: loaded } = await fetchMessagePage(conversationId, { around: serverAssistantId });
+        if (!isPending()) return;
+        const status = loaded.find(message => message.id === serverAssistantId && message.role === 'assistant')?.status;
+        if (status === 'completed' || status === 'interrupted' || status === 'error') {
+          refreshWorkspaceAfterTurn(conversationId, turnId);
+          await refreshMessages(conversationId);
+          return;
+        }
+      } catch (error) {
+        if (isMissingMessage(error) || (error instanceof Error && /会话不存在/.test(error.message))) return;
+      }
+    }
+  }
 
   async function loadAround(conversationId: string, messageId: string, isViewCurrent: () => boolean, isSelectionActive: () => boolean) {
     const epoch = bumpMessageEpoch(conversationId);
@@ -1490,7 +1548,7 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
       clearDeletedConversation(active);
       return;
     }
-    await refreshMessages(active);
+    await Promise.all([refreshMessages(active), active ? refreshContextUsage(active) : undefined]);
   };
 
   useEffect(() => { currentRef.current = current; }, [current]);
@@ -1507,6 +1565,35 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
     if (studioOpen) safeSetItem(studioStorageKey, '1');
     else safeRemoveItem(studioStorageKey);
   }, [studioOpen, studioStorageKey]);
+
+  useEffect(() => {
+    const markSeen = () => {
+      try { localStorage.setItem(studioSeenKey, String(Date.now())); } catch { /* ignore */ }
+      setStudioUnread(false);
+    };
+    markSeen();
+    if (studioOpen) return;
+    let stopped = false;
+    const check = async () => {
+      try {
+        const data = await api.listStudioImages({ limit: 6 }) as { images?: Array<{ status?: string; created_at?: string }> };
+        const images = Array.isArray(data.images) ? data.images : [];
+        const seenAt = Number(localStorage.getItem(studioSeenKey)) || 0;
+        const fresh = images.some(image => {
+          if (image.status !== 'succeeded') return false;
+          const created = Date.parse(String(image.created_at || ''));
+          return Number.isFinite(created) && created > seenAt;
+        });
+        if (!stopped) setStudioUnread(fresh);
+      } catch { /* ignore polling errors */ }
+    };
+    const timer = window.setInterval(check, 15000);
+    void check();
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, [studioOpen, studioSeenKey]);
 
   useEffect(() => {
     if (!current) return;
@@ -1566,8 +1653,14 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
       const data = parseEventData(event);
       const conversationId = data.conversationId;
       if (!conversationId) return;
-      const hasLocalTask = tasksRef.current.has(conversationId);
-      if (!hasLocalTask) {
+      const localTask = tasksRef.current.get(conversationId);
+      const isTerminal = data.reason === 'assistant_completed' || data.reason === 'assistant_error' || data.reason === 'assistant_interrupted';
+      if (isTerminal) {
+        if (conversationId === currentRef.current) void refreshContextUsage(conversationId);
+        // Closing or cancelling the local reader must not hide the actual server terminal.
+        refreshWorkspaceAfterTurn(conversationId, data.turnId);
+      }
+      if (!localTask) {
         if (data.reason === 'user_message' || data.reason === 'user_message_edited') setActivity(conversationId, 'streaming');
         if (data.reason === 'assistant_completed') setActivity(conversationId, 'completed');
         if (data.reason === 'assistant_error' || data.reason === 'assistant_interrupted') setActivity(conversationId, 'error');
@@ -1578,7 +1671,9 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
             commitMessages(conversationId, currentMessages.filter(message => !removedIds.has(message.id)));
           }
         }
-        void refreshMessages(conversationId).catch(() => undefined);
+        const stopping = isTerminal ? stopRequestedRef.current.get(conversationId) : undefined;
+        if (stopping) void stopping.then(() => refreshMessages(conversationId)).catch(() => undefined);
+        else void refreshMessages(conversationId).catch(() => undefined);
       }
       void refreshConversations().catch(() => undefined);
     };
@@ -1600,7 +1695,7 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
       events.close();
       window.removeEventListener('focus', onFocus);
     };
-  }, [storageKey]);
+  }, [storageKey, refreshContextUsage, refreshWorkspaceAfterTurn]);
 
   useEffect(() => {
     const abortTasks = () => {
@@ -1621,18 +1716,37 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
     let assistantMessageId = options.tempAssistantId;
     let thinkStarted = false;
     let thinkClosed = false;
-    let terminalEvent = false;
 
     try {
-      await streamChat(options.conversationId, options.text, options.attachmentIds, options.reasoningEffort, (event, data) => {
-      if (options.task.cancelRequested) return;
+      await streamChat(options.conversationId, options.text, options.attachmentIds, options.reasoningEffort, (...[event, data]) => {
+      if (options.task.controller.signal.aborted) return;
+      const isTerminal = event === 'done' || event === 'cancelled' || event === 'error';
+      if (options.task.cancelRequested && !isTerminal && event !== 'meta') return;
+      if (event === 'context_usage') {
+        const conversationId = conversationIdForKey(options.getTargetKey());
+        if (conversationId) acceptContextUsage(conversationId, data);
+        return;
+      }
       if (event !== 'delta') flushTaskDelta(options.task);
       if (event === 'meta') {
         assistantMessageId = data.messageId || assistantMessageId;
         options.task.assistantId = assistantMessageId;
+        options.task.serverAssistantId = data.messageId;
+        options.task.turnId = data.turnId;
         options.alignMeta(data, assistantMessageId);
+        if (options.task.cancelRequested) {
+          const conversationId = conversationIdForKey(options.getTargetKey());
+          if (conversationId) stopGeneration(conversationId);
+        }
       }
       const targetKey = options.getTargetKey();
+      if (isTerminal) {
+        const conversationId = conversationIdForKey(targetKey);
+        if (!options.task.streamTerminal && conversationId) {
+          refreshWorkspaceAfterTurn(conversationId, options.task.turnId);
+        }
+        options.task.streamTerminal = true;
+      }
       if (event === 'think') {
         const reopenThink = thinkStarted && thinkClosed;
         const firstThink = !thinkStarted;
@@ -1660,7 +1774,6 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
         }));
       }
       if (event === 'done') {
-        terminalEvent = true;
         updateMessages(targetKey, currentMessages => currentMessages.map(message => {
           if (message.id !== assistantMessageId) return message;
           const content = thinkStarted && !thinkClosed ? `${message.content}</think>` : message.content;
@@ -1671,14 +1784,12 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
         window.setTimeout(() => { void refreshConversations().catch(() => undefined); }, 5000);
       }
       if (event === 'cancelled') {
-        terminalEvent = true;
         updateMessages(targetKey, currentMessages => currentMessages.map(message => message.id === assistantMessageId
           ? retainInterrupted(message)
           : message));
         setActivity(targetKey, 'error');
       }
       if (event === 'error') {
-        terminalEvent = true;
         const errorText = data.error || '请求失败';
         setConversationError(targetKey, errorText);
         updateMessages(targetKey, currentMessages => currentMessages.map(message => {
@@ -1693,7 +1804,7 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
       flushTaskDelta(options.task);
     }
 
-    if (!terminalEvent && !options.task.controller.signal.aborted) throw new Error('回答连接已中断');
+    if (!options.task.streamTerminal && !options.task.controller.signal.aborted) throw new Error('回答连接已中断');
     return assistantMessageId;
   }
 
@@ -1707,11 +1818,18 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
     }));
     setActivity(key, 'error');
     const conversationId = conversationIdForKey(key);
-    if (!conversationId) return;
-    stopRequestedRef.current.add(conversationId);
-    void api.stopGeneration(conversationId).finally(() => {
-      stopRequestedRef.current.delete(conversationId);
-    }).catch(() => undefined);
+    // If our own request has not been acknowledged, send the stop from meta
+    // rather than racing the server's generation registration.
+    if (conversationId && (!task || task.serverAssistantId)) stopGeneration(conversationId);
+  }
+
+  function stopGeneration(conversationId: string) {
+    const stops = stopRequestedRef.current;
+    if (stops.has(conversationId)) return;
+    const stopping = api.stopGeneration(conversationId).then(() => undefined, () => undefined).finally(() => {
+      stops.delete(conversationId);
+    });
+    stops.set(conversationId, stopping);
   }
 
   function cancelCurrentRequest() {
@@ -1721,17 +1839,15 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
       releaseStreaming(key);
       return;
     }
+    if (task.cancelRequested) return;
     flushTaskDelta(task);
     task.cancelRequested = true;
-    task.controller.abort();
+    // Keep the stream open for the server's terminal event. /stop requests
+    // cancellation, but its response does not mean cleanup is done.
     releaseStreaming(key);
     if (task.operation === 'send') {
       setRefillByConversation(refills => ({ ...refills, [key]: { text: task.sentText, key: (refills[key]?.key || 0) + 1 } }));
     }
-    updateMessages(key, currentMessages => currentMessages.map(message => message.id === task.assistantId
-      ? retainInterrupted(message)
-      : message));
-    setActivity(key, 'error');
   }
 
   async function send(text: string) {
@@ -1754,9 +1870,8 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
     const attachments = pendingByConversation[currentRef.current || EMPTY_CONVERSATION_KEY] || pendingByConversation[targetKey] || pending;
     setPendingByConversation(cache => ({ ...cache, [targetKey]: [] }));
     const userText = text.trim();
-    const userContent = attachments.length ? `${userText}\n\n${attachments.map(attachment => `![${attachment.original_name}](${attachment.public_path})`).join('\n')}` : userText;
     const now = new Date().toISOString();
-    const tempUser: MessageDTO = { id: crypto.randomUUID(), conversation_id: conversationId || '', role: 'user', content: userContent, status: 'completed', created_at: now };
+    const tempUser: MessageDTO = { id: crypto.randomUUID(), conversation_id: conversationId || '', role: 'user', content: userText, attachments, status: 'completed', created_at: now };
     const tempAssistant: MessageDTO = { id: crypto.randomUUID(), conversation_id: conversationId || '', role: 'assistant', content: '', status: 'streaming', created_at: now };
     const task: ActiveTask = {
       controller,
@@ -1833,7 +1948,12 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
       flushTaskDelta(task);
       removeTask(task);
       const resolvedConversationId = conversationIdForKey(targetKey);
-      if (resolvedConversationId) await refreshMessages(resolvedConversationId).catch(() => undefined);
+      if (resolvedConversationId) {
+        const stopping = stopRequestedRef.current.get(resolvedConversationId);
+        if (stopping) await stopping;
+        await refreshMessages(resolvedConversationId).catch(() => undefined);
+        void reconcileLostTerminal(resolvedConversationId, task);
+      }
     }
   }
 
@@ -1851,14 +1971,14 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
     if (userIndex < 0) return;
     const parts = splitUserMessage(message);
     const editedText = text.trim();
-    if (!editedText && parts.images.length === 0) return;
+    if (!editedText && parts.references.length === 0) return;
     const effort = reasoningEffort();
 
     const viewingHistory = messageWindowsRef.current[targetKey]?.hasNewer === true;
     const latestUserIndex = baseMessages.reduce((latest, candidate, index) => candidate.role === 'user' ? index : latest, -1);
     const optimisticMode: EditMode = !viewingHistory && latestUserIndex === userIndex ? 'replace' : 'append';
     const now = new Date().toISOString();
-    const editedContent = composeUserMessage(editedText, parts.images);
+    const editedContent = composeUserMessage(editedText, parts.references);
     const replacementUser: MessageDTO = { ...message, content: editedContent, status: 'completed' };
     const appendedUser: MessageDTO = { ...replacementUser, id: crypto.randomUUID(), created_at: now };
     const tempAssistant: MessageDTO = { id: crypto.randomUUID(), conversation_id: targetKey, role: 'assistant', content: '', status: 'streaming', created_at: now };
@@ -1949,8 +2069,11 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
     } finally {
       flushTaskDelta(task);
       removeTask(task);
+      const stopping = stopRequestedRef.current.get(targetKey);
+      if (stopping) await stopping;
       if (editAcknowledged) await refreshMessages(targetKey).catch(() => undefined);
       else if (viewingHistory) await loadLatest(targetKey).catch(() => undefined);
+      void reconcileLostTerminal(targetKey, task);
     }
   }
 
@@ -1993,6 +2116,7 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
   }
 
   function selectConversation(id: string) {
+    if (currentRef.current === id) void refreshContextUsage(id);
     setStudioOpen(false);
     pendingJumpRef.current = null;
     searchSelectionRef.current += 1;
@@ -2112,6 +2236,7 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
             statuses={activities}
             searchTriggerRef={searchTriggerRef}
             studioOpen={studioOpen}
+            studioUnread={studioUnread}
             onOpenStudio={openStudio}
             onSearch={() => setSearchOpen(true)}
             onSelect={selectConversation}
@@ -2161,6 +2286,7 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
           />
           <MessageInput
             conversationId={currentConversationId}
+            contextUsage={contextUsage}
             onWorkspace={openWorkspace}
             disabled={interactionBusy || Boolean(editingMessageId) || Boolean(deleteTarget)}
             sending={Boolean(currentTask) || conversationStreaming}
@@ -2192,13 +2318,13 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
             }}
           />
         <WorkspaceDialog
-          open={workspaceOpen}
+          open={workspaceOpen && Boolean(currentConversationId)}
           conversationId={currentConversationId}
-          workspace={workspace}
-          loading={workspaceLoading}
-          error={workspaceError}
+          workspace={workspace?.data}
+          loading={!workspace?.data && (workspace?.loading ?? Boolean(currentConversationId))}
+          error={workspace?.error}
           onClose={() => setWorkspaceOpen(false)}
-          onRefresh={() => { void loadWorkspace(); }}
+          onRefresh={() => { if (currentConversationId) void loadWorkspace(currentConversationId); }}
           onPreview={file => setImagePreview({ src: file.previewUrl || file.url, alt: file.name })}
         />
         {imagePreview && <ImageLightbox src={imagePreview.src} alt={imagePreview.alt} onClose={() => setImagePreview(undefined)} />}

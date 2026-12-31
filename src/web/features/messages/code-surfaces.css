@@ -1,0 +1,101 @@
+section.streaming-code-block {
+  border-color: #dfd9d0;
+  background: #f8f7f4;
+  color: #292a2a;
+  box-shadow: 0 1px 3px rgb(45 34 26 / 0.06);
+}
+
+.streaming-code-block .code-block-toolbar {
+  border-bottom-color: #e3ddd4;
+  background: #f1ede6;
+}
+
+.streaming-code-block .code-block-language {
+  color: var(--muted);
+}
+
+.streaming-code-block .code-block-scroll {
+  background: #f8f7f4;
+  scrollbar-color: #b6a99c transparent;
+}
+
+.streaming-code-block .code-block-scroll:focus-visible {
+  outline: 2px solid var(--primary-active);
+  outline-offset: -2px;
+}
+
+.streaming-code-block .code-block-action:hover:not(:disabled) {
+  border-color: #dacabd;
+  background: #eae1d5;
+  color: var(--ink);
+}
+
+.streaming-code-block .code-block-action:active:not(:disabled) {
+  background: #e5d8cb;
+}
+
+.streaming-code-block .code-block-action:focus-visible {
+  outline-color: var(--primary-active);
+}
+
+.streaming-code-block .code-block-action.is-copied:not(:disabled) {
+  border-color: #b0cbb9;
+  background: #e3eee5;
+  color: #315b45;
+}
+
+.streaming-code-block.is-streaming .code-block-action {
+  transition: none;
+}
+
+article.execution-block {
+  border-color: #ded4c8;
+  background: #f5efe6;
+  box-shadow: 0 1px 3px rgb(45 34 26 / 0.07);
+}
+
+.execution-block.execution-block--error {
+  border-color: #d2a8a0;
+}
+
+.execution-block.execution-block--legacy {
+  background: #f5f1eb;
+}
+
+.execution-block .execution-block__disclosure > .execution-block__header:hover,
+.execution-block .execution-section > summary:hover {
+  background: #ede3d7;
+}
+
+.execution-block .execution-section > summary:focus-visible,
+.execution-block .execution-block__header:focus-visible {
+  background: #efe4d8;
+}
+
+.execution-block .execution-block__status--success {
+  border-color: #b5cbbd;
+  background: #e5efe6;
+  color: #315b45;
+}
+
+.execution-block .execution-block__status--error {
+  border-color: #d9aea6;
+  background: #f7e7e3;
+  color: #973932;
+}
+
+.execution-block .execution-block__notice.execution-block__notice--error {
+  color: #973932;
+}
+
+.execution-block .execution-block__body,
+.execution-block .execution-section,
+.execution-block .execution-section[open] > summary {
+  border-color: #e4d9cb;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .streaming-code-block .code-block-actions .code-block-action {
+    transition: none;
+  }
+}

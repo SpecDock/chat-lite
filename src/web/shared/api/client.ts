@@ -1,4 +1,4 @@
-import type { AttachmentDTO, ConversationDTO, ExecutionCardDTO, MessageDTO, SearchMessagesResponseDTO, UsageDTO, UserDTO, WorkspaceFilesDTO } from '../types';
+import type { AttachmentDTO, ContextUsage, ConversationDTO, ExecutionCardDTO, MessageDTO, PersonalizationDTO, SearchMessagesResponseDTO, UsageDTO, UserDTO, WorkspaceFilesDTO } from '../types';
 
 async function parse<T>(res: Response): Promise<T> {
   const data = await res.json().catch(() => ({}));
@@ -49,12 +49,15 @@ export const api = {
   updateAvatar: (file: File) => { const fd = new FormData(); fd.append('avatar', file); return fetch('/api/profile/avatar', { method: 'POST', credentials: 'include', body: fd }).then(r => parse<{ ok: boolean; user: UserDTO }>(r)); },
   sendPasswordChangeCode: () => fetch('/api/profile/password/send-code', { method: 'POST', credentials: 'include' }).then(r => parse<{ ok: boolean }>(r)),
   changePassword: (body: { code: string; newPassword: string; confirmPassword: string }) => fetch('/api/profile/password', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(r => parse<{ ok: boolean }>(r)),
+  getPreferences: () => fetch('/api/profile/preferences', { credentials: 'include' }).then(r => parse<{ preferences: PersonalizationDTO }>(r)),
+  savePreferences: (preferences: PersonalizationDTO) => fetch('/api/profile/preferences', { method: 'PUT', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify(preferences) }).then(r => parse<{ ok: boolean; preferences: PersonalizationDTO }>(r)),
   listConversations: () => fetch('/api/conversations', { credentials: 'include' }).then(r => parse<{ conversations: ConversationDTO[] }>(r)),
   createConversation: (title = '新会话') => fetch('/api/conversations', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title }) }).then(r => parse<{ conversation: ConversationDTO }>(r)),
   pinConversation: (id: string, pinned: boolean) => fetch(`/api/conversations/${id}`, { method: 'PATCH', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pinned }) }).then(r => parse<{ conversation: ConversationDTO }>(r)),
   renameConversation: (id: string, title: string) => fetch(`/api/conversations/${id}`, { method: 'PATCH', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title }) }).then(r => parse<{ conversation: ConversationDTO }>(r)),
   deleteConversation: (id: string) => fetch(`/api/conversations/${id}`, { method: 'DELETE', credentials: 'include' }).then(r => parse<{ ok: boolean }>(r)),
   stopGeneration: (id: string) => fetch(`/api/conversations/${id}/stop`, { method: 'POST', credentials: 'include' }).then(r => parse<{ ok: boolean }>(r)),
+  contextUsage: (id: string, signal: AbortSignal) => fetch(`/api/conversations/${id}/context-usage`, { credentials: 'include', cache: 'no-store', signal }).then(r => parse<{ contextUsage: ContextUsage | null }>(r)),
   deleteMessage: (conversationId: string, userMessageId: string) => fetch(`/api/conversations/${conversationId}/messages/${userMessageId}`, { method: 'DELETE', credentials: 'include' }).then(r => parse<{ ok: boolean; conversationDeleted: boolean }>(r)),
   messages: (id: string, cursor?: { around?: string; before?: string; after?: string }) => {
     const params = new URLSearchParams();
@@ -69,7 +72,17 @@ export const api = {
   upload: (file: File, conversationId?: string) => { const id = requireConversationId(conversationId); const fd = new FormData(); fd.append('file', file); fd.append('conversationId', id); return fetch('/api/upload', { method: 'POST', credentials: 'include', headers: { 'X-Conversation-ID': id }, body: fd }).then(r => parse<{ attachment: AttachmentDTO }>(r)); },
   usage: () => fetch('/api/usage', { credentials: 'include' }).then(r => parse<UsageDTO>(r)),
   cloudFiles: () => fetch('/api/cloud-files', { credentials: 'include' }).then(r => parse<{ used: number; limit: number; files: { id: string; name: string; mimeType: string; size: number; createdAt: string; kind: string; url: string; downloadUrl: string; preview: boolean }[] }>(r)),
-  listStudioImages: () => fetch('/api/studio/images', { credentials: 'include' }).then(parseStudio),
+  listStudioImages: (params?: { limit?: number; before?: string; status?: string; q?: string; pinned?: boolean }) => {
+    const query = new URLSearchParams();
+    if (params?.limit) query.set('limit', String(params.limit));
+    if (params?.before) query.set('before', params.before);
+    if (params?.status) query.set('status', params.status);
+    if (params?.q) query.set('q', params.q);
+    if (params?.pinned) query.set('pinned', 'true');
+    const qs = query.toString();
+    return fetch(`/api/studio/images${qs ? `?${qs}` : ''}`, { credentials: 'include' }).then(parseStudio);
+  },
+  toggleStudioPin: (id: string, pinned: boolean) => fetch(`/api/studio/images/${encodeURIComponent(id)}`, { method: 'PATCH', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pinned }) }).then(parseStudio),
   createStudioImage: (input: { prompt: string; aspectRatio: string; quality: string; style: string; images: File[]; sourceId?: string }) => {
     const body = new FormData();
     body.append('prompt', input.prompt);
@@ -87,11 +100,15 @@ export type ChatStreamData = Partial<ExecutionCardDTO> & {
   conversationId?: string;
   userMessageId?: string;
   messageId?: string;
+  turnId?: string;
   mode?: 'replace' | 'append';
   text?: string;
   error?: string;
   ok?: boolean;
 };
+
+type ChatStreamEvent = [event: 'context_usage', data: ContextUsage]
+  | [event: 'meta' | 'think' | 'delta' | 'execution' | 'done' | 'cancelled' | 'error', data: ChatStreamData];
 
 export function reasoningEffort() {
   try {
@@ -101,7 +118,7 @@ export function reasoningEffort() {
   return 'high';
 }
 
-export async function streamChat(conversationId: string | undefined, message: string, attachmentIds: string[], effort: ReturnType<typeof reasoningEffort>, onEvent: (event: string, data: ChatStreamData) => void, signal?: AbortSignal, editUserMessageId?: string) {
+export async function streamChat(conversationId: string | undefined, message: string, attachmentIds: string[], effort: ReturnType<typeof reasoningEffort>, onEvent: (...event: ChatStreamEvent) => void, signal?: AbortSignal, editUserMessageId?: string) {
   conversationId = requireConversationId(conversationId);
   const body = { conversationId, content: message, attachmentIds, reasoningEffort: effort, ...(editUserMessageId ? { editUserMessageId } : {}) };
   const res = await fetch('/api/chat', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json', 'X-Conversation-ID': conversationId }, body: JSON.stringify(body), signal });
@@ -118,7 +135,19 @@ export async function streamChat(conversationId: string | undefined, message: st
     for (const part of parts) {
       const event = part.match(/^event: (.+)$/m)?.[1] || 'message';
       const data = JSON.parse(part.match(/^data: (.+)$/m)?.[1] || '{}');
-      onEvent(event, data);
+      switch (event) {
+        case 'context_usage':
+          onEvent(event, data);
+          break;
+        case 'meta':
+        case 'think':
+        case 'delta':
+        case 'execution':
+        case 'done':
+        case 'cancelled':
+        case 'error':
+          onEvent(event, data);
+      }
     }
   }
 }

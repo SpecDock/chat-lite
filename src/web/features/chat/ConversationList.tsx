@@ -10,6 +10,7 @@ type Props = {
   statuses: Record<string, ConversationActivity>;
   searchTriggerRef: RefObject<HTMLButtonElement | null>;
   studioOpen: boolean;
+  studioUnread: boolean;
   onOpenStudio: () => void;
   onSearch: () => void;
   onSelect: (id: string) => void;
@@ -25,7 +26,7 @@ type MenuTarget = {
   row: HTMLDivElement;
 };
 
-export default function ConversationList({ conversations, currentId, statuses, searchTriggerRef, studioOpen, onOpenStudio, onSearch, onSelect, onNew, onPin, onRename, onDelete }: Props) {
+export default function ConversationList({ conversations, currentId, statuses, searchTriggerRef, studioOpen, studioUnread, onOpenStudio, onSearch, onSelect, onNew, onPin, onRename, onDelete }: Props) {
   const [menuTarget, setMenuTarget] = useState<MenuTarget>();
   const [pinningIds, setPinningIds] = useState<Set<string>>(() => new Set());
   const closeMenu = useCallback(() => setMenuTarget(undefined), []);
@@ -50,6 +51,7 @@ export default function ConversationList({ conversations, currentId, statuses, s
     <button type="button" className={studioOpen ? 'studio-nav active' : 'studio-nav'} aria-pressed={studioOpen} onClick={onOpenStudio}>
       <ImageIcon size={17} aria-hidden="true" />
       <span>图片生成</span>
+      {studioUnread && <span className="conv-status-dot studio-nav__dot" role="status" aria-label="图片生成完成，有新图片" />}
     </button>
     <button ref={searchTriggerRef} type="button" className="conversation-search-trigger" onClick={onSearch}>
       <Search size={17} aria-hidden="true" />

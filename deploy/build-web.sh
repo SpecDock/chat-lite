@@ -3,23 +3,22 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-STOP_BEFORE_BUILD="${STOP_BEFORE_BUILD:-1}"
 NO_CACHE="${NO_CACHE:-0}"
-COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.backend.yml}"
 
 if ! command -v docker >/dev/null 2>&1; then
   echo "docker not found" >&2
   exit 1
 fi
 
-if [ "$STOP_BEFORE_BUILD" = "1" ] && [ -f "$COMPOSE_FILE" ]; then
-  echo "Stopping chat-lite, sandbox-broker, and the old sandbox before the frontend build..."
-  docker compose -f "$COMPOSE_FILE" --profile image stop chat-lite sandbox-broker table-sandbox || true
-fi
+command -v flock >/dev/null 2>&1 || { echo 'flock is required for serial builds' >&2; exit 1; }
+exec 9>/var/lock/chat-lite-backend-deploy.lock
+flock -n 9 || { echo 'Another chat-lite build holds the host lock.' >&2; exit 1; }
+web_compose() { docker compose -f docker-compose.web.yml "$@"; }
+web_compose config --quiet
 
 avail_kb="$(awk '/MemAvailable:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)"
 node_mb=512
-if [ "$avail_kb" -gt 0 ]; then
+if [[ "$avail_kb" =~ ^[1-9][0-9]*$ ]]; then
   node_mb=$((avail_kb / 1024 - 450))
 fi
 if [ "$node_mb" -gt 768 ]; then node_mb=768; fi
@@ -49,17 +48,58 @@ if ! build_web "$mirror_prefix"; then
   build_web "$official_prefix"
 fi
 
-rm -rf deploy/www/chat
-mkdir -p deploy/www/chat
+mkdir -p deploy/www
+stage="$(mktemp -d deploy/www/.chat-release.XXXXXX)"
+container=
+swapping=0
+committed=0
+had_nginx=0
+touched_nginx=0
+finish() {
+  local rc=$?
+  trap - EXIT INT TERM
+  if [ -n "$container" ]; then docker rm "$container" >/dev/null 2>&1 || true; fi
+  if [ "$swapping" = 1 ] && [ "$committed" = 0 ]; then
+    if [ -d "$stage/previous" ]; then
+      if ! rm -rf deploy/www/chat || ! mv "$stage/previous" deploy/www/chat; then
+        echo "Frontend rollback failed; inspect $stage before retrying." >&2
+        exit 1
+      fi
+    elif [ ! -d "$stage/new" ]; then
+      rm -rf deploy/www/chat
+    fi
+    if [ "$touched_nginx" = 1 ]; then
+      if [ "$had_nginx" = 1 ]; then
+        web_compose up -d --no-deps --force-recreate --wait --wait-timeout 30 nginx || echo 'Nginx rollback failed.' >&2
+      else
+        web_compose stop nginx || echo 'Could not stop the failed candidate Nginx.' >&2
+      fi
+    fi
+    rc=1
+  fi
+  rm -rf "$stage"
+  exit "$rc"
+}
+trap finish EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+mkdir "$stage/new"
 container="$(docker create chat-lite-web:build)"
-docker cp "$container":/app/dist/. deploy/www/chat/
-docker rm "$container" >/dev/null
-echo "Frontend files are in deploy/www/chat"
-if [ -f docker-compose.web.yml ]; then
-  echo "Recreating nginx so it mounts the new frontend directory..."
-  docker compose -f docker-compose.web.yml up -d --force-recreate nginx
+docker cp "$container":/app/dist/. "$stage/new/"
+[ -s "$stage/new/index.html" ]
+nginx_id="$(web_compose ps -q nginx)"
+if [ -n "$nginx_id" ]; then had_nginx=1; fi
+if [ -L deploy/www/chat ] || { [ -e deploy/www/chat ] && [ ! -d deploy/www/chat ]; }; then
+  echo 'Expected deploy/www/chat to be a directory, not a file or symlink.' >&2
+  exit 1
 fi
-if [ "$STOP_BEFORE_BUILD" = "1" ] && [ -f "$COMPOSE_FILE" ]; then
-  echo "Starting chat-lite and sandbox-broker..."
-  docker compose -f "$COMPOSE_FILE" up -d chat-lite sandbox-broker
+swapping=1
+if [ -d deploy/www/chat ]; then
+  mv deploy/www/chat "$stage/previous"
 fi
+mv "$stage/new" deploy/www/chat
+touched_nginx=1
+web_compose up -d --no-deps --force-recreate --wait --wait-timeout 30 nginx
+web_compose exec -T nginx test -s /var/www/chat/index.html
+committed=1
+echo 'Frontend updated: deploy/www/chat (Nginx only).'

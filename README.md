@@ -12,11 +12,11 @@
 
 ## 技术栈
 
-React 19、TypeScript、Vite、Go 1.26、PostgreSQL、Redis、Kafka、MinIO、Docker。
+React 19、TypeScript、Vite、Go 1.26、PostgreSQL、Redis、MinIO、Docker。
 
 ## 本地开发
 
-需要 Node.js `24.18.x`、Go `1.26` 和 Docker Compose。后端还需配置 PostgreSQL、模型 API；Redis、Kafka、MinIO 用于相应功能。
+需要 Node.js `24.18.x`、Go `1.26` 和 Docker Compose。后端还需配置 PostgreSQL、模型 API；Redis、MinIO 用于相应功能。
 
 启动本地数据服务：
 
@@ -51,14 +51,12 @@ npm run build
 ## 部署
 
 ```bash
-bash deploy/build-web.sh
-# 首次或升级运行环境时显式制作一次；也可以提前从自己的仓库拉取指定版本
-bash deploy/build-runtime-images.sh
-# 日常发布只编译业务程序，复用上述环境，不再重建沙箱依赖
-bash deploy/rebuild-backend.sh
+bash deploy/build-web.sh                       # Web 构建 + 更新 Nginx
+bash deploy/rebuild-backend.sh --pool          # Go 构建 + 只更新 chat-lite（池模式）
+bash deploy/rebuild-sandbox-pool.sh            # 沙箱控制镜像 + 只更新 Broker、网关
 ```
 
-部署脚本会构建前端或后端 Docker 镜像并重建对应服务。后端发布只支持低内存模式：先准备环境镜像和回退信息，再停止主后端与 broker，串行编译后启动新版；构建或健康检查失败时尝试恢复旧版。维护窗口包含编译时间，不承诺执行中的沙箱任务零中断，也不能保证宿主绝不 OOM。生产环境需要预先配置 Compose、`.env`、数据服务及外部 Docker 网络 `shared`。环境镜像制作、指定仓库拉取与双机复用见 [预制运行环境与后端发布](docs/runtime-images.md)。
+三个脚本分别构建并更新各自的服务，同一主机串行运行，不联动重启其他服务。上面的命令不是首次部署顺序；如果启用池模式，先按[双机沙箱池文档](docs/sandbox-pool.md)完成 PostgreSQL、私网和证书配置。单机模式下，沙箱脚本使用 `--standalone`，后端脚本不加 `--pool`。首次构建依赖镜像、版本切换和回退边界见[分项构建与发布](docs/runtime-images.md)。
 
 通用命令沙箱还要求宿主预先启用 ext4 或 XFS project quota；未满足硬配额前置条件时会拒绝执行，不降级为无配额目录。新版执行卡片来自服务端独立记录，旧正文卡片仅作为未验证历史内容兼容。工作区归属、网络与部署边界见 [会话沙箱执行方案](docs/sandbox-execution.md)。
 

@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"log"
@@ -58,9 +59,16 @@ var (
 )
 
 func main() {
+	clusterConfig := flag.String("cluster-config", "", "path to worker mTLS listener JSON configuration")
+	flag.Parse()
+	cluster, err := loadClusterListener(*clusterConfig)
+	if err != nil {
+		log.Fatalf("sandbox cluster configuration: %v", err)
+	}
+
 	eng := newEngine()
 	cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 45*time.Second)
-	err := eng.cleanup(cleanupCtx)
+	err = eng.cleanup(cleanupCtx)
 	cleanupCancel()
 	if err != nil {
 		log.Fatalf("sandbox cleanup: %v", err)
@@ -86,8 +94,14 @@ func main() {
 		log.Fatal(err)
 	}
 
+	b := &broker{gate: &gate{}, eng: eng}
+	if cluster != nil {
+		if err := cluster.serve(b); err != nil {
+			log.Fatalf("sandbox cluster listener: %v", err)
+		}
+	}
 	server := &http.Server{
-		Handler:           &broker{gate: &gate{}, eng: eng},
+		Handler:           b,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	log.Printf("sandbox broker listening on %s", socketPath)
@@ -118,6 +132,14 @@ type broker struct {
 }
 
 func (b *broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/cluster/probe" {
+		serveClusterProbe(w, r)
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/workspace/") {
+		b.serveWorkspace(w, r)
+		return
+	}
 	if strings.HasPrefix(r.URL.Path, "/session/") {
 		b.serveSession(w, r)
 		return

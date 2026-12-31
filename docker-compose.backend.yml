@@ -8,6 +8,9 @@ services:
       - NODE_ENV=production
       - DATA_DIR=/data
       - UPLOAD_DIR=/data/uploads
+      - GOMEMLIMIT=${GOMEMLIMIT:-384MiB}
+    # Hard cgroup cap so the Go backend cannot drag down the whole host.
+    mem_limit: ${BACKEND_MEM_LIMIT:-512m}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
@@ -27,7 +30,7 @@ services:
     restart: unless-stopped
 
   sandbox-broker:
-    image: chat-lite-backend
+    image: chat-lite-sandbox-control
     command: ["/app/sandbox-broker"]
     restart: unless-stopped
     network_mode: none

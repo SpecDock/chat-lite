@@ -20,6 +20,16 @@ CREATE TABLE IF NOT EXISTS sessions (
 CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
 
+CREATE TABLE IF NOT EXISTS user_preferences (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  assistant_name TEXT NOT NULL DEFAULT '',
+  user_nickname TEXT NOT NULL DEFAULT '',
+  reply_style TEXT NOT NULL DEFAULT '',
+  instructions TEXT NOT NULL DEFAULT '',
+  persona TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS email_codes (
   id TEXT PRIMARY KEY,
   email TEXT NOT NULL,
@@ -38,11 +48,20 @@ CREATE TABLE IF NOT EXISTS conversations (
   title TEXT NOT NULL,
   pinned_at TEXT,
   title_manually_set BOOLEAN NOT NULL DEFAULT FALSE,
+  context_usage JSONB,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS context_usage JSONB;
 CREATE INDEX IF NOT EXISTS idx_conversations_user_updated ON conversations(user_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_conversations_user_pinned_updated ON conversations(user_id, pinned_at DESC, updated_at DESC);
+
+-- Sandbox ownership is not container liveness. Keep assignments across idle
+-- expiry and session deletion; gateways never reassign an ID to another node.
+CREATE TABLE IF NOT EXISTS public.sandbox_ownership (
+  conversation_id TEXT PRIMARY KEY CHECK (conversation_id ~ '^[A-Za-z0-9_-]{1,80}$'),
+  worker_id TEXT NOT NULL CHECK (worker_id ~ '^[A-Za-z0-9_-]{1,80}$')
+);
 
 CREATE TABLE IF NOT EXISTS conversation_context_states (
   conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
@@ -77,10 +96,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_conversation_context_snapshots_current
   WHERE status = 'current';
 ALTER TABLE conversation_context_snapshots
   ADD COLUMN IF NOT EXISTS source_version INTEGER;
-
-ALTER TABLE attachments ADD COLUMN IF NOT EXISTS pdf_status TEXT;
-ALTER TABLE attachments ADD COLUMN IF NOT EXISTS pdf_chars INTEGER;
-ALTER TABLE attachments ADD COLUMN IF NOT EXISTS pdf_inline TEXT;
 
 CREATE TABLE IF NOT EXISTS messages (
   id TEXT PRIMARY KEY,
@@ -141,7 +156,11 @@ CREATE TABLE IF NOT EXISTS attachments (
   size INTEGER NOT NULL,
   created_at TEXT NOT NULL
 );
+ALTER TABLE attachments ADD COLUMN IF NOT EXISTS pdf_status TEXT;
+ALTER TABLE attachments ADD COLUMN IF NOT EXISTS pdf_chars INTEGER;
+ALTER TABLE attachments ADD COLUMN IF NOT EXISTS pdf_inline TEXT;
 CREATE INDEX IF NOT EXISTS idx_attachments_user ON attachments(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_attachments_message ON attachments(message_id) WHERE message_id IS NOT NULL;
 
 ALTER TABLE users
   DROP CONSTRAINT IF EXISTS users_avatar_attachment_id_fkey;
@@ -205,6 +224,7 @@ CREATE TABLE IF NOT EXISTS studio_images (
   file_size BIGINT,
   thumbnail_path TEXT,
   thumbnail_size BIGINT,
+  pinned BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_studio_images_user_created ON studio_images(user_id, created_at DESC);

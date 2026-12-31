@@ -1,10 +1,6 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { gsap } from 'gsap';
-import { useGSAP } from '@gsap/react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import type { UsageDTO } from '../../shared/types';
 import { api } from '../../shared/api/client';
-
-gsap.registerPlugin(useGSAP);
 
 export type UsageKind = 'token' | 'image';
 
@@ -52,7 +48,6 @@ export default function UsageDialog({ kind }: { kind: UsageKind }) {
   const [error, setError] = useState('');
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [previewDate, setPreviewDate] = useState<string | null>(null);
-  const rootRef = useRef<HTMLDivElement | null>(null);
   const chartId = useId();
 
   useEffect(() => {
@@ -75,44 +70,6 @@ export default function UsageDialog({ kind }: { kind: UsageKind }) {
   const imageMaxValue = Math.max(...imageDays.map(day => nonNegative(day.value)), 0);
   const daysLength = kind === 'token' ? tokenDays.length : imageDays.length;
   const activeTooltipDate = previewDate ?? selectedDate;
-
-  useGSAP(() => {
-    if (loading || error || !daysLength) return;
-
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const duration = (seconds: number) => reduceMotion ? 0 : seconds;
-    const stagger = (seconds: number) => reduceMotion ? 0 : seconds;
-
-    const timeline = gsap.timeline({ defaults: { ease: 'power2.out' } });
-    timeline
-      .fromTo('.usage-dialog__summary, .usage-dialog__total', { autoAlpha: 0, y: -4 }, { autoAlpha: 1, y: 0, duration: duration(0.2) }, 0)
-      .fromTo('.usage-dialog__chart', { autoAlpha: 0 }, { autoAlpha: 1, duration: duration(0.22) }, 0.04);
-
-    if (kind === 'token') {
-      timeline.fromTo('.usage-dialog__series-key', { autoAlpha: 0, y: 4 }, { autoAlpha: 1, y: 0, duration: duration(0.18) }, 0.1);
-    }
-
-    timeline
-      .fromTo('.usage-dialog__bar-stack', { scaleY: 0, transformOrigin: 'bottom center' }, { scaleY: 1, duration: duration(0.26), stagger: stagger(0.035) }, 0.08)
-      .fromTo('.usage-dialog__cache-fill', { scaleY: 0, transformOrigin: 'bottom center' }, { scaleY: 1, duration: duration(0.22), stagger: stagger(0.035) }, 0.16)
-      .fromTo('.usage-dialog__bar-value, .usage-dialog__axis-label', { autoAlpha: 0, y: 4 }, { autoAlpha: 1, y: 0, duration: duration(0.18), stagger: stagger(0.035) }, 0.25);
-  }, { scope: rootRef, dependencies: [daysLength, error, kind, loading], revertOnUpdate: true });
-
-  useGSAP(() => {
-    const tooltips = gsap.utils.toArray<HTMLElement>('.usage-dialog__tooltip');
-    if (!tooltips.length) return;
-
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    gsap.set(tooltips, { autoAlpha: 0, scale: 0.96, transformOrigin: 'center top' });
-    if (!activeTooltipDate) return;
-
-    const activeColumn = Array.from(rootRef.current?.querySelectorAll<HTMLElement>('.usage-dialog__column') ?? [])
-      .find(column => column.dataset.date === activeTooltipDate);
-    const activeTooltip = activeColumn?.querySelector<HTMLElement>('.usage-dialog__tooltip');
-    if (activeTooltip) {
-      gsap.to(activeTooltip, { autoAlpha: 1, scale: 1, duration: reduceMotion ? 0 : 0.18, ease: 'power2.out' });
-    }
-  }, { scope: rootRef, dependencies: [activeTooltipDate, daysLength, error, kind, loading], revertOnUpdate: true });
 
   const tokenSummary = <dl className="usage-dialog__summary" aria-label="token消耗摘要">
     <div className="usage-dialog__metric usage-dialog__metric--input">
@@ -140,7 +97,7 @@ export default function UsageDialog({ kind }: { kind: UsageKind }) {
 
   const imageSummary = <div className="usage-dialog__total">{copy.image.total}：{formatNumber(data?.image.total ?? 0)}</div>;
 
-  return <div className={`usage-dialog__body usage-dialog__body--${kind}`} ref={rootRef} role="region" aria-label={kind === 'token' ? 'Token统计' : '生图统计'}>
+  return <div className={`usage-dialog__body usage-dialog__body--${kind}`} role="region" aria-label={kind === 'token' ? 'Token统计' : '生图统计'}>
     {loading ? <div className="usage-dialog__state" role="status">加载中</div> : error ? <div className="usage-dialog__state error" role="alert">{error}</div> : daysLength === 0 ? <>
       {kind === 'token' ? tokenSummary : imageSummary}
       <div className="usage-dialog__state">暂无数据</div>
@@ -173,6 +130,7 @@ export default function UsageDialog({ kind }: { kind: UsageKind }) {
               className="usage-dialog__column"
               data-date={day.date}
               data-selected={selectedDate === day.date ? 'true' : undefined}
+              data-tooltip-active={activeTooltipDate === day.date ? 'true' : undefined}
               data-tooltip-position={tooltipPosition(index, tokenDays.length)}
               aria-label={accessibilityLabel}
               aria-describedby={tooltipId}
@@ -216,6 +174,7 @@ export default function UsageDialog({ kind }: { kind: UsageKind }) {
               className="usage-dialog__column"
               data-date={day.date}
               data-selected={selectedDate === day.date ? 'true' : undefined}
+              data-tooltip-active={activeTooltipDate === day.date ? 'true' : undefined}
               data-tooltip-position={tooltipPosition(index, imageDays.length)}
               aria-label={`日期 ${shortDate}（${day.label}），生图消耗 ${formatNumber(value)}`}
               aria-describedby={tooltipId}

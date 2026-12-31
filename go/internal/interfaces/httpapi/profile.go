@@ -18,6 +18,8 @@ func (a *App) registerProfile(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/profile/avatar", a.withAuth(a.profileAvatar))
 	mux.HandleFunc("POST /api/profile/password/send-code", a.withAuth(a.profileSendCode))
 	mux.HandleFunc("POST /api/profile/password", a.withAuth(a.profilePassword))
+	mux.HandleFunc("GET /api/profile/preferences", a.withAuth(a.getPreferences))
+	mux.HandleFunc("PUT /api/profile/preferences", a.withAuth(a.putPreferences))
 }
 
 func (a *App) profileAvatar(w http.ResponseWriter, r *http.Request) {

@@ -50,10 +50,9 @@ export default function DeleteConversationDialog({ open, conversation, trigger, 
       gsap.to(dialog, { autoAlpha: 0, scale: 0.975, y: 4, duration: reduce ? 0 : 0.14, ease: 'power2.in', overwrite: true });
       gsap.to(overlay, { autoAlpha: 0, duration: reduce ? 0 : 0.15, ease: 'power1.in', overwrite: true, onComplete: finishClose });
     } else {
-      gsap.fromTo(overlay, { autoAlpha: 0 }, { autoAlpha: 1, duration: reduce ? 0 : 0.18, ease: 'power1.out', overwrite: true });
-      gsap.fromTo(dialog, { autoAlpha: 0, scale: 0.96, y: 8 }, {
-        autoAlpha: 1,
-        scale: 1,
+      gsap.fromTo(overlay, { opacity: 0 }, { opacity: 1, duration: reduce ? 0 : 0.18, ease: 'power1.out', overwrite: true });
+      gsap.fromTo(dialog, { opacity: 0, y: 5 }, {
+        opacity: 1,
         y: 0,
         duration: reduce ? 0 : 0.22,
         ease: 'power2.out',

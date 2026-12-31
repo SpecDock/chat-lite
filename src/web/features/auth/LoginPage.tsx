@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../shared/api/client';
 import type { UserDTO } from '../../shared/types';
+import { useAuthCardMotion } from './useAuthCardMotion';
 
 export default function LoginPage({ onLogin, onRegister }: { onLogin: (u: UserDTO) => void; onRegister: () => void }) {
   const [mode, setMode] = useState<'login' | 'reset'>('login');
@@ -16,6 +17,7 @@ export default function LoginPage({ onLogin, onRegister }: { onLogin: (u: UserDT
   const [resetMessage, setResetMessage] = useState('');
   const [cooldown, setCooldown] = useState(0);
   const [busy, setBusy] = useState(false);
+  const cardRef = useAuthCardMotion(mode === 'reset' ? resetStep : mode);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -105,7 +107,7 @@ export default function LoginPage({ onLogin, onRegister }: { onLogin: (u: UserDT
     }
   };
 
-  if (mode === 'reset') return <main className="auth"><section className="auth-card"><h1>chat-lite</h1><div className="auth-heading"><strong>忘记密码</strong><span>通过绑定邮箱重置登录密码</span></div>
+  if (mode === 'reset') return <main className="auth"><section ref={cardRef} className="auth-card"><h1>chat-lite</h1><div className="auth-heading"><strong>忘记密码</strong><span>通过绑定邮箱重置登录密码</span></div>
     {resetStep === 'request' ? <form onSubmit={event => { event.preventDefault(); void sendResetCode(); }}>
       <label className="auth-field"><span>邮箱</span><input autoFocus type="email" autoComplete="email" placeholder="邮箱" value={email} onChange={event => setEmail(event.target.value)} /></label>
       <div className="auth-code-row"><label className="auth-field"><span>算式：{challenge?.expression || '加载中...'}</span><input inputMode="numeric" pattern="[0-9]*" aria-label="算术验证码答案" placeholder="答案 0-99" value={captchaAnswer} onChange={event => setCaptchaAnswer(event.target.value.replace(/\D/g, '').slice(0, 2))} /></label><button type="submit" disabled={busy || cooldown > 0 || !challenge}>{busy ? '发送中' : cooldown > 0 ? `${cooldown}s` : '发送验证码'}</button></div>
@@ -114,15 +116,15 @@ export default function LoginPage({ onLogin, onRegister }: { onLogin: (u: UserDT
       <label className="auth-field"><span>邮箱验证码</span><input autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="6 位验证码" value={code} onChange={event => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} /></label>
       <label className="auth-field"><span>新密码</span><input type="password" autoComplete="new-password" placeholder="密码至少 8 位" value={newPassword} onChange={event => setNewPassword(event.target.value)} /></label>
       <label className="auth-field"><span>确认新密码</span><input type="password" autoComplete="new-password" placeholder="再次输入新密码" value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} /></label>
-      {resetMessage && <div className={resetMessage === '验证码已发送，请检查邮箱' ? 'hint' : 'error'} role="alert">{resetMessage}</div>}
+      {resetMessage && <div className={resetMessage === '验证码已发送，请检查邮箱' ? 'hint auth-success' : 'error'} role="alert">{resetMessage}</div>}
       <button disabled={busy}>{busy ? '重置中' : '重置密码'}</button>
     </form>}
     <button className="link" type="button" onClick={returnToLogin}>返回登录</button>
   </section></main>;
 
-  return <main className="auth"><section className="auth-card"><h1>chat-lite</h1><form onSubmit={async event => { event.preventDefault(); setLoginMessage(''); setBusy(true); try { onLogin((await api.login(email, password)).user); } catch (error) { setLoginMessage(error instanceof Error ? error.message : '登录失败'); } finally { setBusy(false); } }}>
+  return <main className="auth"><section ref={cardRef} className="auth-card"><h1>chat-lite</h1><form onSubmit={async event => { event.preventDefault(); setLoginMessage(''); setBusy(true); try { onLogin((await api.login(email, password)).user); } catch (error) { setLoginMessage(error instanceof Error ? error.message : '登录失败'); } finally { setBusy(false); } }}>
     <label className="auth-field"><span>邮箱</span><input autoFocus type="email" autoComplete="email" placeholder="邮箱" value={email} onChange={event => setEmail(event.target.value)} /></label>
     <label className="auth-field"><span>密码</span><input type="password" autoComplete="current-password" placeholder="密码" value={password} onChange={event => setPassword(event.target.value)} /></label>
-    {loginMessage && <div className="hint" role="alert">{loginMessage}</div>}<button disabled={busy}>{busy ? '登录中' : '登录'}</button>
+    {loginMessage && <div className={loginMessage === '密码已重置，请使用新密码登录' ? 'hint auth-success' : 'error'} role="alert">{loginMessage}</div>}<button disabled={busy}>{busy ? '登录中' : '登录'}</button>
   </form><button className="link" type="button" onClick={openReset}>忘记密码</button><button className="link" type="button" onClick={onRegister}>注册</button></section></main>;
 }

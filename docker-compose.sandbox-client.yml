@@ -1,0 +1,8 @@
+# Use after docker-compose.backend.yml, with Docker Compose v2.24.4+.
+services:
+  chat-lite:
+    depends_on: !reset {}
+    volumes: !override
+      - ./data:/data
+      - /etc/chat-lite/sandbox-client:/etc/chat-lite/sandbox-client:ro
+      - /etc/chat-lite/sandbox-client/config.json:/etc/chat-lite/sandbox-client.json:ro

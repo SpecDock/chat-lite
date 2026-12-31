@@ -1,7 +1,7 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { memo, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Check, Copy, Download } from 'lucide-react';
+import { fireBlobDownload, useDownloadLock } from '../../shared/download';
 import type { ShikiStreamTokenizer } from '@shikijs/stream';
-import { gsap } from 'gsap';
 import {
   applyTokenRecall,
   extensionForLanguage,
@@ -9,6 +9,7 @@ import {
   lightweightLanguage,
   shouldUseShiki,
 } from './codeBlockHelpers';
+import './code-surfaces.css';
 
 type Props = {
   code: string;
@@ -85,45 +86,8 @@ function StreamingCodeBlock({ code, lang, blockIndex, tokenizerStreaming, action
   const [snapshot, setSnapshot] = useState<TokenSnapshot | null>(null);
   const [copied, setCopied] = useState(false);
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const rootRef = useRef<HTMLElement>(null);
-  const copyButtonRef = useRef<HTMLButtonElement>(null);
-  const copyIconRef = useRef<HTMLSpanElement>(null);
-
-  useLayoutEffect(() => {
-    const root = rootRef.current;
-    if (!root || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-
-    const context = gsap.context(() => {
-      gsap.fromTo(root,
-        { autoAlpha: 0, y: 4 },
-        { autoAlpha: 1, y: 0, duration: 0.22, ease: 'power1.out', clearProps: 'opacity,visibility,transform' },
-      );
-    }, root);
-
-    return () => context.revert();
-  }, []);
-
-  useLayoutEffect(() => {
-    const button = copyButtonRef.current;
-    const icon = copyIconRef.current;
-    if (!copied || !button || !icon || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-
-    const context = gsap.context(() => {
-      const timeline = gsap.timeline();
-      timeline
-        .fromTo(button,
-          { scale: 0.97 },
-          { scale: 1, duration: 0.24, ease: 'power2.out', clearProps: 'transform' },
-        )
-        .fromTo(icon,
-          { autoAlpha: 0, scale: 0.78 },
-          { autoAlpha: 1, scale: 1, duration: 0.24, ease: 'power2.out', clearProps: 'opacity,visibility,transform' },
-          0,
-        );
-    }, button);
-
-    return () => context.revert();
-  }, [copied]);
+  const fileName = `code-${blockIndex + 1}.${extensionForLanguage(lang, resolvedLanguageRef.current)}`;
+  const [downloadLocked, claimDownload] = useDownloadLock(`blob:${fileName}`);
 
   useEffect(() => {
     const generation = ++generationRef.current;
@@ -323,24 +287,11 @@ function StreamingCodeBlock({ code, lang, blockIndex, tokenizerStreaming, action
   };
 
   const download = () => {
-    if (actionsDisabled) return;
-    let url: string | undefined;
-    let link: HTMLAnchorElement | undefined;
+    if (actionsDisabled || downloadLocked || !claimDownload()) return;
     try {
-      url = URL.createObjectURL(new Blob([code], { type: 'text/plain;charset=utf-8' }));
-      link = document.createElement('a');
-      link.href = url;
-      link.download = `code-${blockIndex + 1}.${extensionForLanguage(lang, resolvedLanguageRef.current)}`;
-      document.body.appendChild(link);
-      link.click();
+      fireBlobDownload(code, fileName, 'text/plain;charset=utf-8', true);
     } catch (error) {
       console.warn('[chat-lite] code download failed', error);
-    } finally {
-      link?.remove();
-      if (url) {
-        const revokeUrl = url;
-        window.setTimeout(() => URL.revokeObjectURL(revokeUrl), 30_000);
-      }
     }
   };
 
@@ -348,12 +299,11 @@ function StreamingCodeBlock({ code, lang, blockIndex, tokenizerStreaming, action
   const suffix = canReuseSnapshot && snapshot ? code.slice(snapshot.code.length) : code;
   const languageLabel = snapshot?.languageLabel || lightweight.label;
 
-  return <section ref={rootRef} className={`streaming-code-block ${tokenizerStreaming ? 'is-streaming' : 'is-complete'}`}>
+  return <section className={`streaming-code-block ${tokenizerStreaming ? 'is-streaming' : 'is-complete'}`}>
     <div className="code-block-toolbar">
       <span className="code-block-language">{languageLabel}</span>
       <div className="code-block-actions">
         <button
-          ref={copyButtonRef}
           className={`code-block-action code-block-action--copy${copied ? ' is-copied' : ''}`}
           type="button"
           disabled={actionsDisabled}
@@ -361,7 +311,7 @@ function StreamingCodeBlock({ code, lang, blockIndex, tokenizerStreaming, action
           aria-label={copied ? '代码已复制' : '复制代码'}
           title="复制代码"
         >
-          <span ref={copyIconRef} className="code-block-action-icon" aria-hidden="true">
+          <span className="code-block-action-icon" aria-hidden="true">
             {copied ? <Check /> : <Copy />}
           </span>
           <span className="code-block-action-label" aria-live="polite">{copied ? '已复制' : '复制'}</span>
@@ -370,12 +320,13 @@ function StreamingCodeBlock({ code, lang, blockIndex, tokenizerStreaming, action
           className="code-block-action code-block-action--download"
           type="button"
           disabled={actionsDisabled}
+          data-downloading={downloadLocked || undefined}
           onClick={download}
           aria-label="下载代码"
           title="下载代码"
         >
           <span className="code-block-action-icon" aria-hidden="true"><Download /></span>
-          <span className="code-block-action-label">下载</span>
+          <span className="code-block-action-label">{downloadLocked ? '已开始' : '下载'}</span>
         </button>
       </div>
     </div>

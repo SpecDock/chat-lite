@@ -15,6 +15,7 @@ import (
 
 	"chatlite/internal/application/chat"
 	"chatlite/internal/application/rag"
+	"chatlite/internal/application/uploads"
 	"chatlite/internal/infrastructure/sandbox"
 	"chatlite/internal/infrastructure/storage"
 	"chatlite/internal/platform/httpx"
@@ -38,6 +39,7 @@ type messageDTO struct {
 	Status         string               `json:"status"`
 	CreatedAt      string               `json:"created_at"`
 	ExecutionCards []chat.ExecutionCard `json:"executionCards"`
+	Attachments    []uploads.Attachment `json:"attachments,omitempty"`
 }
 
 type messagePair struct {
@@ -56,6 +58,7 @@ func (a *App) registerConversations(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/conversations", a.withAuth(a.listConversations))
 	mux.HandleFunc("POST /api/conversations", a.withAuth(a.createConversationRoute))
 	mux.HandleFunc("GET /api/conversations/{id}", a.withAuth(a.getConversationRoute))
+	mux.HandleFunc("GET /api/conversations/{id}/context-usage", a.withAuth(a.getContextUsage))
 	mux.HandleFunc("PATCH /api/conversations/{id}", a.withAuth(a.patchConversation))
 	mux.HandleFunc("DELETE /api/conversations/{id}", a.withAuth(a.deleteConversationRoute))
 	mux.HandleFunc("POST /api/conversations/{id}/stop", a.withAuth(a.stopConversationRoute))
@@ -123,6 +126,20 @@ func (a *App) getConversationRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, 200, map[string]any{"conversation": conv})
+}
+
+func (a *App) getContextUsage(w http.ResponseWriter, r *http.Request) {
+	var usage *chat.ContextUsage
+	err := a.Pool.QueryRow(r.Context(), `SELECT context_usage FROM conversations WHERE id=$1 AND user_id=$2`, r.PathValue("id"), authFrom(r).UserID).Scan(&usage)
+	if errors.Is(err, pgx.ErrNoRows) {
+		httpx.Error(w, 404, "会话不存在")
+		return
+	}
+	if err != nil {
+		httpx.Error(w, 500, "服务器错误")
+		return
+	}
+	httpx.WriteJSON(w, 200, map[string]any{"contextUsage": usage})
 }
 
 func (a *App) patchConversation(w http.ResponseWriter, r *http.Request) {
@@ -227,7 +244,13 @@ func (a *App) deleteConversationRoute(w http.ResponseWriter, r *http.Request) {
 
 const messagePageSize = 6
 
-const messageListSQL = `SELECT id,conversation_id,role,content,status,created_at,execution_cards FROM messages`
+const messageListSQL = `SELECT id,conversation_id,role,content,status,created_at,execution_cards,
+	COALESCE((SELECT jsonb_agg(jsonb_build_object(
+		'id', a.id, 'original_name', COALESCE(NULLIF(a.original_name,''), a.id),
+		'public_path', a.public_path, 'mime_type', a.mime_type, 'size', a.size, 'created_at', a.created_at
+	) ORDER BY a.created_at, a.id)
+	FROM attachments a WHERE a.message_id=messages.id AND a.user_id=messages.user_id AND a.conversation_id=messages.conversation_id), '[]'::jsonb)
+	FROM messages`
 
 type messagePage struct {
 	Messages []messageDTO `json:"messages"`
@@ -372,7 +395,7 @@ func (a *App) aroundMessagePage(ctx context.Context, conversationID, userID stri
 func (a *App) findConversationMessage(ctx context.Context, conversationID, userID, messageID string) (*messageDTO, error) {
 	var item messageDTO
 	err := a.Pool.QueryRow(ctx, messageListSQL+` WHERE id=$1 AND conversation_id=$2 AND user_id=$3`, messageID, conversationID, userID).
-		Scan(&item.ID, &item.ConversationID, &item.Role, &item.Content, &item.Status, &item.CreatedAt, &item.ExecutionCards)
+		Scan(&item.ID, &item.ConversationID, &item.Role, &item.Content, &item.Status, &item.CreatedAt, &item.ExecutionCards, &item.Attachments)
 	if err == pgx.ErrNoRows {
 		return nil, nil
 	}
@@ -391,7 +414,7 @@ func (a *App) queryMessageList(ctx context.Context, query string, args ...any) (
 	list := []messageDTO{}
 	for rows.Next() {
 		var item messageDTO
-		if err := rows.Scan(&item.ID, &item.ConversationID, &item.Role, &item.Content, &item.Status, &item.CreatedAt, &item.ExecutionCards); err != nil {
+		if err := rows.Scan(&item.ID, &item.ConversationID, &item.Role, &item.Content, &item.Status, &item.CreatedAt, &item.ExecutionCards, &item.Attachments); err != nil {
 			return nil, err
 		}
 		list = append(list, item)

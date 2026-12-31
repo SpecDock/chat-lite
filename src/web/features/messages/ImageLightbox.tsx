@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Copy, Download, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Copy, Download, X } from 'lucide-react';
+import DownloadLink from '../../shared/DownloadLink';
 import { gsap } from 'gsap';
 import { useGSAP } from '@gsap/react';
+import './image-lightbox.css';
 
 gsap.registerPlugin(useGSAP);
 
-type Props = { src: string; alt?: string; onClose: () => void };
+type Props = { src: string; alt?: string; onClose: () => void; onPrev?: () => void; onNext?: () => void };
 type Size = { width: number; height: number };
 type Point = { x: number; y: number };
 
@@ -25,13 +27,16 @@ function fittedSize(image: Size, viewport: Size): Size {
   return { width: image.width * fit, height: image.height * fit };
 }
 
-export default function ImageLightbox({ src, alt = '图片预览', onClose }: Props) {
+export default function ImageLightbox({ src, alt = '图片预览', onClose, onPrev, onNext }: Props) {
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const actionsRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const pointers = useRef(new Map<number, Point>());
   const drag = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
   const pinch = useRef<{ distance: number; scale: number } | null>(null);
   const moved = useRef(false);
+  const navRef = useRef<{ onPrev?: () => void; onNext?: () => void }>({});
+  navRef.current = { onPrev, onNext };
   const [natural, setNatural] = useState<Size>();
   const [base, setBase] = useState<Size>();
   const [scale, setScale] = useState(1);
@@ -48,6 +53,15 @@ export default function ImageLightbox({ src, alt = '图片预览', onClose }: Pr
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
+      if (event.key === 'ArrowLeft' && navRef.current.onPrev) {
+        event.preventDefault();
+        navRef.current.onPrev();
+        return;
+      }
+      if (event.key === 'ArrowRight' && navRef.current.onNext) {
+        event.preventDefault();
+        navRef.current.onNext();
+      }
     };
     document.addEventListener('keydown', onKeyDown);
     const previousOverflow = document.body.style.overflow;
@@ -78,11 +92,10 @@ export default function ImageLightbox({ src, alt = '图片预览', onClose }: Pr
   }, []);
 
   useGSAP(() => {
-    if (!rootRef.current) return;
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    gsap.fromTo(rootRef.current.querySelector('.image-lightbox__stage'),
-      { autoAlpha: 0 },
-      { autoAlpha: 1, duration: reduceMotion ? 0 : 0.18, ease: 'power2.out' });
+    if (!actionsRef.current || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    gsap.fromTo(actionsRef.current,
+      { opacity: 0.6 },
+      { opacity: 1, duration: 0.18, ease: 'power2.out', clearProps: 'opacity' });
   }, { scope: rootRef });
 
   const copyImage = async () => {
@@ -156,11 +169,13 @@ export default function ImageLightbox({ src, alt = '图片预览', onClose }: Pr
       onPointerUp={endPointer}
       onPointerCancel={endPointer}
     >
-      <div className="image-lightbox__actions">
-        <button type="button" className="icon-button" onClick={copyImage} aria-label={copied ? '已复制' : '复制图片'} title={copied ? '已复制' : '复制'}>{copied ? <Check size={18} /> : <Copy size={18} />}</button>
-        <a className="icon-button" href={`${src}${src.includes('?') ? '&' : '?'}download=1`} download aria-label="下载图片" title="下载"><Download size={18} /></a>
+      <div className="image-lightbox__actions" ref={actionsRef}>
+        <button type="button" className="icon-button" data-copied={copied || undefined} onClick={copyImage} aria-label={copied ? '已复制' : '复制图片'} title={copied ? '已复制' : '复制'}>{copied ? <Check size={18} /> : <Copy size={18} />}</button>
+        <DownloadLink className="icon-button" href={`${src}${src.includes('?') ? '&' : '?'}download=1`} name={alt || '图片'} aria-label="下载图片" title="下载"><Download size={18} /></DownloadLink>
         <button type="button" className="icon-button" onClick={onClose} aria-label="关闭预览" title="关闭"><X size={19} /></button>
       </div>
+      {onPrev && <button type="button" className="image-lightbox__nav image-lightbox__nav--prev" onClick={onPrev} aria-label="上一张" title="上一张（←）"><ChevronLeft size={22} /></button>}
+      {onNext && <button type="button" className="image-lightbox__nav image-lightbox__nav--next" onClick={onNext} aria-label="下一张" title="下一张（→）"><ChevronRight size={22} /></button>}
       <div ref={viewportRef} className="image-lightbox__viewport">
         <img
           className="image-lightbox__stage"

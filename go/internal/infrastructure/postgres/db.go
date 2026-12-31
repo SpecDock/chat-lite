@@ -50,5 +50,9 @@ func ApplySchema(ctx context.Context, pool *pgxpool.Pool, schemaPath string) err
 		return err
 	}
 	_, err = pool.Exec(ctx, `ALTER TABLE attachments ADD COLUMN IF NOT EXISTS pdf_inline TEXT`)
+	if err != nil {
+		return err
+	}
+	_, err = pool.Exec(ctx, `ALTER TABLE studio_images ADD COLUMN IF NOT EXISTS pinned BOOLEAN NOT NULL DEFAULT FALSE`)
 	return err
 }

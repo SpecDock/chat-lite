@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -82,16 +80,17 @@ func Run(ctx context.Context, jobID, code string) (Result, error) {
 		return Result{}, fmt.Errorf("表格沙箱只在 Linux Docker 运行环境中可用")
 	}
 	body, _ := json.Marshal(map[string]string{"jobId": jobID, "code": code})
-	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", SocketPath)
-	}}
-	client := &http.Client{Transport: transport, Timeout: 70 * time.Second}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://localhost/run", bytes.NewReader(body))
+	client, err := sandboxClient()
 	if err != nil {
 		return Result{}, err
 	}
-	req.Header.Set("Content-Type", "application/json")
-	res, err := client.Do(req)
+	if client.origin.Scheme != "http" {
+		// This legacy endpoint requires a locally staged job directory.
+		return Result{}, errors.New("远程沙箱不支持本地表格作业")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 70*time.Second)
+	defer cancel()
+	res, err := client.post(ctx, "/run", nil, body, "application/json")
 	if err != nil {
 		if waitErr := waitUntilReleased(jobID); waitErr != nil {
 			return Result{}, waitErr
@@ -99,20 +98,16 @@ func Run(ctx context.Context, jobID, code string) (Result, error) {
 		return Result{}, err
 	}
 	defer res.Body.Close()
-	raw, _ := io.ReadAll(res.Body)
+	raw, err := readBoundedResponse(res.Body, 2<<20)
+	if err != nil {
+		return Result{}, err
+	}
 	var parsed Result
 	if err := json.Unmarshal(raw, &parsed); err != nil {
 		return Result{}, fmt.Errorf("表格沙箱返回了无效结果")
 	}
 	if res.StatusCode != 200 {
-		var errBody struct {
-			Error string `json:"error"`
-		}
-		_ = json.Unmarshal(raw, &errBody)
-		if errBody.Error == "" {
-			errBody.Error = fmt.Sprintf("HTTP %d", res.StatusCode)
-		}
-		return Result{}, fmt.Errorf("表格沙箱不可用：%s", errBody.Error)
+		return Result{}, brokerError(res.StatusCode, raw)
 	}
 	if parsed.Status != "succeeded" && parsed.Status != "failed" && parsed.Status != "timeout" {
 		return Result{}, fmt.Errorf("表格沙箱返回了未知状态")
@@ -167,21 +162,23 @@ func ReadSession(ctx context.Context, conversationID, path string) ([]byte, erro
 }
 
 func postSession(ctx context.Context, path string, payload any, into any, rawOut *[]byte) error {
-	body, _ := json.Marshal(payload)
-	client := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", SocketPath)
-	}}, Timeout: 340 * time.Second}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://localhost"+path, bytes.NewReader(body))
+	client, err := sandboxClient()
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Content-Type", "application/json")
-	res, err := client.Do(req)
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	res, err := client.post(ctx, path, nil, body, "application/json")
 	if err != nil {
 		return err
 	}
 	defer res.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(res.Body, 2<<20))
+	raw, err := readBoundedResponse(res.Body, 2<<20)
+	if err != nil {
+		return err
+	}
 	if res.StatusCode == http.StatusServiceUnavailable {
 		return fmt.Errorf("沙箱名额已满")
 	}
@@ -189,14 +186,7 @@ func postSession(ctx context.Context, path string, payload any, into any, rawOut
 		return fmt.Errorf("容器已回收")
 	}
 	if res.StatusCode != http.StatusOK {
-		var errBody struct {
-			Error string `json:"error"`
-		}
-		_ = json.Unmarshal(raw, &errBody)
-		if errBody.Error == "" {
-			errBody.Error = fmt.Sprintf("HTTP %d", res.StatusCode)
-		}
-		return fmt.Errorf("表格沙箱不可用：%s", errBody.Error)
+		return brokerError(res.StatusCode, raw)
 	}
 	if rawOut != nil {
 		*rawOut = raw
@@ -209,6 +199,17 @@ func postSession(ctx context.Context, path string, payload any, into any, rawOut
 		return fmt.Errorf("表格沙箱返回了无效结果")
 	}
 	return nil
+}
+
+func brokerError(status int, raw []byte) error {
+	var errBody struct {
+		Error string `json:"error"`
+	}
+	_ = json.Unmarshal(raw, &errBody)
+	if errBody.Error == "" {
+		errBody.Error = fmt.Sprintf("HTTP %d", status)
+	}
+	return fmt.Errorf("表格沙箱不可用：%s", errBody.Error)
 }
 
 func waitUntilReleased(jobID string) error {

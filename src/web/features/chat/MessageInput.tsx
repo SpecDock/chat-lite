@@ -7,6 +7,8 @@ import { FileTypeIcon } from '../messages/fileTypeIcon';
 import type { AttachmentDTO } from '../../shared/types';
 import { UPLOAD_DESCRIPTION } from '../../shared/upload-types';
 import ImageUploader from './ImageUploader';
+import ContextUsageIndicator from './ContextUsageIndicator';
+import type { ContextUsageState } from './useContextUsage';
 
 function reducedMotion() {
   return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -137,7 +139,7 @@ function ReasoningEffortSelect() {
   </>;
 }
 
-export default function MessageInput({ disabled, sending, refillText, refillKey, pending, onSend, onCancel, onImage, onRemoveImage, onPreviewImage, conversationId, onWorkspace }: { disabled?: boolean; sending?: boolean; refillText?: string; refillKey?: number; pending: AttachmentDTO[]; onSend: (text: string) => void; onCancel?: () => void; onImage: (file: File) => void | Promise<void>; onRemoveImage: (id: string) => void; onPreviewImage: (src: string, alt: string) => void; conversationId?: string; onWorkspace?: () => void }) {
+export default function MessageInput({ disabled, sending, refillText, refillKey, pending, onSend, onCancel, onImage, onRemoveImage, onPreviewImage, conversationId, contextUsage, onWorkspace }: { disabled?: boolean; sending?: boolean; refillText?: string; refillKey?: number; pending: AttachmentDTO[]; onSend: (text: string) => void; onCancel?: () => void; onImage: (file: File) => void | Promise<void>; onRemoveImage: (id: string) => void; onPreviewImage: (src: string, alt: string) => void; conversationId?: string; contextUsage: ContextUsageState; onWorkspace?: () => void }) {
   const [text, setText] = useState('');
   const [dragging, setDragging] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -273,6 +275,7 @@ export default function MessageInput({ disabled, sending, refillText, refillKey,
           <button type="button" className="workspace-trigger" onClick={onWorkspace || (() => window.dispatchEvent(new Event('chat-lite-open-workspace')))}><FolderOpen size={16} aria-hidden="true" /><span>工作区</span></button>
         </div>
         <div className="chat-composer__actions">
+          <ContextUsageIndicator key={conversationId} usage={contextUsage} />
           <ReasoningEffortSelect />
           <button className={sending ? 'send-button sending' : 'send-button'} type="submit" disabled={!sending && (disabled || !hasContent)} aria-label={sending ? '取消生成' : '发送消息'}>{sending ? <><span className="send-spinner" aria-hidden="true" />取消</> : '发送'}</button>
         </div>
