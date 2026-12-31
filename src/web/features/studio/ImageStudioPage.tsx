@@ -997,7 +997,14 @@ export default function ImageStudioPage() {
     try {
       const data = await api.toggleStudioPin(item.id, !item.pinned);
       const image = normalizeStudioImage((data as { image?: unknown }).image);
-      if (image) setServerItems(current => sortStudioImages([...current.filter(entry => entry.id !== image.id), image]));
+      if (image) {
+        setServerItems(current => {
+          if (!current.some(entry => entry.id === image.id)) return current;
+          // 收藏只切换标记，条目保持在原位置；在“只看收藏”中取消收藏则移除。
+          if (pinnedOnly && !image.pinned) return current.filter(entry => entry.id !== image.id);
+          return current.map(entry => entry.id === image.id ? image : entry);
+        });
+      }
     } catch (cause) {
       setFormError(cause instanceof Error ? cause.message : '操作失败');
     } finally {

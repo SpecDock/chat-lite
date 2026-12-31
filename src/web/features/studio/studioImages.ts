@@ -139,8 +139,9 @@ export function normalizeStudioImage(value: unknown): StudioImage | null {
 }
 
 export function sortStudioImages(items: StudioImage[]) {
+  // Pinning is only a marker/filter; it must never move an image out of its
+  // chronological position.
   return [...items].sort((a, b) => {
-    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
     const aTime = Date.parse(a.createdAt);
     const bTime = Date.parse(b.createdAt);
     const aOk = Number.isFinite(aTime);

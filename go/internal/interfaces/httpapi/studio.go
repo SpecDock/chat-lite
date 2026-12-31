@@ -347,7 +347,6 @@ func (a *App) studioList(w http.ResponseWriter, r *http.Request) {
 		}
 		pinnedOnly = flag
 	}
-	beforePinned := false
 	beforeCreated, beforeID := "", ""
 	if raw := r.URL.Query().Get("before"); raw != "" {
 		parts := strings.SplitN(raw, "|", 3)
@@ -362,7 +361,7 @@ func (a *App) studioList(w http.ResponseWriter, r *http.Request) {
 			httpx.Error(w, 400, "无效的分页游标")
 			return
 		}
-		beforePinned = parts[0] == "1"
+		// parts[0] 保留兼容旧客户端的 pinned 占位，但排序不再受收藏影响。
 		beforeCreated, beforeID = parts[1], parts[2]
 		if limit == 0 {
 			limit = 30
@@ -383,10 +382,10 @@ func (a *App) studioList(w http.ResponseWriter, r *http.Request) {
 		conditions = append(conditions, "pinned = TRUE")
 	}
 	if beforeCreated != "" {
-		conditions = append(conditions, fmt.Sprintf("(pinned < $%d OR (pinned = $%d AND (created_at < $%d OR (created_at = $%d AND id < $%d))))", len(args)+1, len(args)+1, len(args)+2, len(args)+2, len(args)+3))
-		args = append(args, beforePinned, beforeCreated, beforeID)
+		conditions = append(conditions, fmt.Sprintf("(created_at < $%d OR (created_at = $%d AND id < $%d))", len(args)+1, len(args)+1, len(args)+2))
+		args = append(args, beforeCreated, beforeID)
 	}
-	query += " WHERE " + strings.Join(conditions, " AND ") + " ORDER BY pinned DESC, created_at DESC, id DESC"
+	query += " WHERE " + strings.Join(conditions, " AND ") + " ORDER BY created_at DESC, id DESC"
 	if limit > 0 {
 		query += fmt.Sprintf(" LIMIT $%d", len(args)+1)
 		args = append(args, limit+1)
