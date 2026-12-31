@@ -1075,11 +1075,15 @@ export default function ImageStudioPage() {
     if (!preview?.id || zoomIndex < 0) return;
     const next = zoomItems[zoomIndex + delta];
     if (!next) return;
+    // Only the lightbox moves while zooming; the detail card underneath keeps
+    // its current content and is synced once when the lightbox closes.
     setPreview({ src: studioFileUrl(next.id), alt: next.prompt || '生成的图片', id: next.id });
-    clearConfirmTimer();
-    setConfirmDeleteId(null);
-    setDetailError('');
-    setDetailId(next.id);
+  };
+
+  const closePreview = () => {
+    const id = preview?.id;
+    setPreview(null);
+    if (id) setDetailId(current => current === id ? current : id);
   };
 
   const cancelPreloads = () => {
@@ -1409,10 +1413,13 @@ export default function ImageStudioPage() {
     {preview && <ImageLightbox
       src={preview.src}
       alt={preview.alt}
-      onClose={() => setPreview(null)}
+      onClose={closePreview}
       onPrev={zoomHasPrev ? () => navigateZoom(-1) : undefined}
       onNext={zoomHasNext ? () => navigateZoom(1) : undefined}
-      onImageLoaded={() => { if (preview?.id) warmAround(preview.id, 'zoom'); }}
+      onImageLoaded={src => {
+        const id = zoomItems.find(item => studioFileUrl(item.id) === src)?.id;
+        if (id) warmAround(id, 'zoom');
+      }}
     />}
   </div>;
 }
