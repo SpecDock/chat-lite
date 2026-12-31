@@ -603,3 +603,18 @@
   font-size: 12px;
   line-height: 1.4;
 }
+
+/* Loading indicator inside studio frames (cards and detail) */
+.studio-frame { position: relative; }
+.studio-frame__loading {
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--surface-card) 70%, transparent);
+  color: var(--muted);
+}
+.studio-frame__spinner { animation: studio-frame-spin 0.85s linear infinite; }
+@keyframes studio-frame-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .studio-frame__spinner { animation-duration: 2s; }
+}

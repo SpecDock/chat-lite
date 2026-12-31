@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronLeft, ChevronRight, Copy, Download, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Copy, Download, Loader2, X } from 'lucide-react';
 import DownloadLink from '../../shared/DownloadLink';
 import { gsap } from 'gsap';
 import { useGSAP } from '@gsap/react';
@@ -43,6 +43,9 @@ export default function ImageLightbox({ src, alt = '图片预览', onClose, onPr
   const [scale, setScale] = useState(1);
   const [pan, setPan] = useState<Point>({ x: 0, y: 0 });
   const [copied, setCopied] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [broken, setBroken] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   const measure = () => {
     const viewport = viewportRef.current;
@@ -50,6 +53,18 @@ export default function ImageLightbox({ src, alt = '图片预览', onClose, onPr
     const rect = viewport.getBoundingClientRect();
     setBase(fittedSize(natural, { width: rect.width, height: rect.height }));
   };
+
+  // Switching to another image resets zoom/pan and shows the loading state
+  // until the new source actually decodes.
+  useEffect(() => {
+    setLoading(true);
+    setBroken(false);
+    setNatural(undefined);
+    setBase(undefined);
+    setScale(1);
+    setPan({ x: 0, y: 0 });
+    setCopied(false);
+  }, [src, attempt]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -189,13 +204,27 @@ export default function ImageLightbox({ src, alt = '图片预览', onClose, onPr
       {onNext && <button type="button" className="image-lightbox__nav image-lightbox__nav--next" onClick={onNext} aria-label="下一张" title="下一张（→）"><ChevronRight size={22} /></button>}
       <div ref={viewportRef} className="image-lightbox__viewport">
         <img
-          className="image-lightbox__stage"
+          key={`${src}:${attempt}`}
+          className={`image-lightbox__stage${loading || broken ? ' is-loading' : ''}`}
           src={src}
           alt={alt}
           draggable={false}
-          onLoad={event => setNatural({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })}
+          onLoad={event => {
+            setNatural({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight });
+            setLoading(false);
+            setBroken(false);
+          }}
+          onError={() => { setLoading(false); setBroken(true); }}
           style={base ? { width: base.width, height: base.height, transform: `translate(${pan.x}px, ${pan.y}px) scale(${scale})` } : undefined}
         />
+        {loading && !broken && <div className="image-lightbox__status" role="status" aria-live="polite">
+          <Loader2 size={28} className="image-lightbox__spinner" aria-hidden="true" />
+          <span>正在加载图片…</span>
+        </div>}
+        {broken && <div className="image-lightbox__status image-lightbox__status--error" role="alert">
+          <span>图片加载失败</span>
+          <button type="button" className="image-lightbox__retry" onClick={() => setAttempt(value => value + 1)}>重试</button>
+        </div>}
       </div>
     </div>,
     document.body

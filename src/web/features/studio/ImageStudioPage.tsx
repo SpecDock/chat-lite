@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ImagePlus, Sparkles, Star, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ImagePlus, Loader2, Sparkles, Star, X } from 'lucide-react';
 import { gsap } from 'gsap';
 import { useGSAP } from '@gsap/react';
 import { api, StudioApiError } from '../../shared/api/client';
@@ -474,10 +474,12 @@ function StudioFrame({ item, onZoom, full }: { item: StudioImage; onZoom?: () =>
   const initialStatus = useRef(item.status);
   const [attempt, setAttempt] = useState(0);
   const [broken, setBroken] = useState(false);
+  const [loading, setLoading] = useState(item.status === 'succeeded');
 
   useEffect(() => {
     setAttempt(0);
     setBroken(false);
+    setLoading(item.status === 'succeeded');
   }, [item.id, item.status]);
 
   useGSAP(() => {
@@ -505,14 +507,17 @@ function StudioFrame({ item, onZoom, full }: { item: StudioImage; onZoom?: () =>
       draggable={false}
       loading={full ? undefined : 'lazy'}
       decoding="async"
+      onLoad={() => setLoading(false)}
       onError={() => {
+        setLoading(false);
         if (!full && attempt < 1) setAttempt(1);
         else setBroken(true);
       }}
     />;
-    body = onZoom
+    const content = onZoom
       ? <button type="button" className="studio-frame__open" onClick={onZoom} aria-label="查看大图">{image}</button>
       : image;
+    body = <>{content}{loading && <span className="studio-frame__loading" role="status" aria-label="图片加载中"><Loader2 size={22} className="studio-frame__spinner" aria-hidden="true" /></span>}</>;
   }
 
   return <div ref={ref} className="studio-frame" aria-busy={item.status === 'running'}>{body}</div>;
@@ -1045,6 +1050,31 @@ export default function ImageStudioPage() {
     setDetailError('');
     setDetailId(next.id);
   };
+
+  // Warm up neighbouring full-size images so prev/next switching feels instant.
+  useEffect(() => {
+    const preload = (id?: string) => {
+      if (!id) return;
+      const image = new Image();
+      image.decoding = 'async';
+      image.src = studioFileUrl(id);
+    };
+    if (preview?.id) {
+      const index = zoomItems.findIndex(item => item.id === preview.id);
+      if (index >= 0) {
+        for (const delta of [-2, -1, 1, 2]) preload(zoomItems[index + delta]?.id);
+      }
+      return;
+    }
+    if (detailId) {
+      const index = navItems.findIndex(item => item.id === detailId);
+      if (index < 0) return;
+      for (const delta of [-1, 1]) {
+        const neighbor = navItems[index + delta];
+        if (neighbor && neighbor.status === 'succeeded' && !neighbor.id.startsWith('local-')) preload(neighbor.id);
+      }
+    }
+  }, [preview?.id, detailId, items]);
 
   const cooldownLeft = Math.max(0, Math.ceil((cooldownUntil - cooldownNow) / 1000));
 
