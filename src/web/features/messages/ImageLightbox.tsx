@@ -129,6 +129,10 @@ export default function ImageLightbox({ src, alt = '图片预览', onClose, onPr
 
   const pointerPoint = (event: React.PointerEvent): Point => ({ x: event.clientX, y: event.clientY });
 
+  // Buttons inside the lightbox control their own clicks; root-level drag and
+  // backdrop-close handlers must never see their pointer events.
+  const stopControlPointer = (event: React.PointerEvent) => event.stopPropagation();
+
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement;
     // Toolbar and prev/next arrows must keep their own click handling; they
@@ -195,13 +199,37 @@ export default function ImageLightbox({ src, alt = '图片预览', onClose, onPr
       onPointerUp={endPointer}
       onPointerCancel={endPointer}
     >
-      <div className="image-lightbox__actions" ref={actionsRef}>
+      <div
+        className="image-lightbox__actions"
+        ref={actionsRef}
+        onPointerDown={stopControlPointer}
+        onPointerUp={stopControlPointer}
+        onPointerCancel={stopControlPointer}
+      >
         <button type="button" className="icon-button" data-copied={copied || undefined} onClick={copyImage} aria-label={copied ? '已复制' : '复制图片'} title={copied ? '已复制' : '复制'}>{copied ? <Check size={18} /> : <Copy size={18} />}</button>
         <DownloadLink className="icon-button" href={`${src}${src.includes('?') ? '&' : '?'}download=1`} name={alt || '图片'} aria-label="下载图片" title="下载"><Download size={18} /></DownloadLink>
         <button type="button" className="icon-button" onClick={onClose} aria-label="关闭预览" title="关闭"><X size={19} /></button>
       </div>
-      {onPrev && <button type="button" className="image-lightbox__nav image-lightbox__nav--prev" onClick={onPrev} aria-label="上一张" title="上一张（←）"><ChevronLeft size={22} /></button>}
-      {onNext && <button type="button" className="image-lightbox__nav image-lightbox__nav--next" onClick={onNext} aria-label="下一张" title="下一张（→）"><ChevronRight size={22} /></button>}
+      {onPrev && <button
+        type="button"
+        className="image-lightbox__nav image-lightbox__nav--prev"
+        onPointerDown={stopControlPointer}
+        onPointerUp={stopControlPointer}
+        onPointerCancel={stopControlPointer}
+        onClick={event => { event.stopPropagation(); onPrev(); }}
+        aria-label="上一张"
+        title="上一张（←）"
+      ><ChevronLeft size={22} /></button>}
+      {onNext && <button
+        type="button"
+        className="image-lightbox__nav image-lightbox__nav--next"
+        onPointerDown={stopControlPointer}
+        onPointerUp={stopControlPointer}
+        onPointerCancel={stopControlPointer}
+        onClick={event => { event.stopPropagation(); onNext(); }}
+        aria-label="下一张"
+        title="下一张（→）"
+      ><ChevronRight size={22} /></button>}
       <div ref={viewportRef} className="image-lightbox__viewport">
         <img
           key={`${src}:${attempt}`}
