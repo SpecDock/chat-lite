@@ -6,6 +6,9 @@ const RESOURCE_COOLDOWN_MS = 1500;
 const GLOBAL_GAP_MS = 250;
 // Keep the completed toast visible briefly after the browser save dialog opens.
 const DONE_VISIBLE_MS = 1000;
+// Safety valve: if no dialog ever opens (browser saves automatically), do not
+// leave the finished toast on screen forever.
+const DIALOG_WAIT_MAX_MS = 15000;
 const ERROR_VISIBLE_MS = 4500;
 // Above this size we do not buffer in memory; hand straight to the browser.
 const STREAM_DIRECT_LIMIT = 120 * 1024 * 1024;
@@ -138,6 +141,32 @@ function nativeNavigate(url: string) {
   link.remove();
 }
 
+/**
+ * Hand the blob to the browser and keep the finished toast on screen until the
+ * native save dialog actually opens. Opening that dialog steals focus from the
+ * page (window blur); we then wait DONE_VISIBLE_MS before hiding the toast.
+ */
+function saveAndDismissAfterDialog(id: number, trigger: () => void) {
+  let settled = false;
+  let fallback = 0;
+  const finish = (delay: number) => {
+    if (settled) return;
+    settled = true;
+    window.removeEventListener('blur', onBlur);
+    window.clearTimeout(fallback);
+    window.setTimeout(() => removeTask(id), delay);
+  };
+  const onBlur = () => finish(DONE_VISIBLE_MS);
+  window.addEventListener('blur', onBlur);
+  fallback = window.setTimeout(() => finish(0), DIALOG_WAIT_MAX_MS);
+  try {
+    trigger();
+  } catch (error) {
+    finish(0);
+    throw error;
+  }
+}
+
 function startExternalTask(key: string, url: string, name?: string, size?: number): boolean {
   const id = ++seq;
   tasks.set(id, {
@@ -267,9 +296,6 @@ async function runStreamDownload(id: number, key: string, options: UrlDownloadOp
 
     const blob = new Blob(chunks, { type: mime });
     const finalSize = blob.size || loaded || total;
-    // Trigger the browser save dialog now, then keep the toast for 1s so the
-    // UI does not vanish before the dialog is on screen.
-    nativeSaveBlob(blob, resolvedName);
     patchTask(id, {
       name: resolvedName,
       loaded: finalSize,
@@ -280,7 +306,9 @@ async function runStreamDownload(id: number, key: string, options: UrlDownloadOp
     });
     controllers.delete(id);
     release();
-    window.setTimeout(() => removeTask(id), DONE_VISIBLE_MS);
+    // Open the browser save dialog; the toast stays visible while the browser
+    // prepares it and only closes 1s after the dialog takes focus.
+    saveAndDismissAfterDialog(id, () => nativeSaveBlob(blob, resolvedName));
   } catch (error) {
     controllers.delete(id);
     release();
@@ -317,11 +345,10 @@ export function startBlobDownload(content: BlobPart, name: string, mime = 'text/
     status: 'downloading', indeterminate: false,
   });
   publish();
-  nativeSaveBlob(blob, name);
   patchTask(id, { loaded: blob.size, size: blob.size, status: 'done', indeterminate: false });
   activeKeys.delete(key);
   lastFinished.set(key, now);
-  window.setTimeout(() => removeTask(id), DONE_VISIBLE_MS);
+  saveAndDismissAfterDialog(id, () => nativeSaveBlob(blob, name));
   return true;
 }
 

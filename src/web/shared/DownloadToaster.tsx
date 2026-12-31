@@ -33,7 +33,7 @@ export default function DownloadToaster() {
         const hint = failed
           ? (item.error || '请稍后重试')
           : done
-            ? '保存窗口已弹出，请选择保存位置'
+            ? '下载完成，保存窗口弹出后提示将自动收起'
             : external
               ? '文件较大，请在浏览器下载栏或保存窗口查看进度'
               : item.size > 0
