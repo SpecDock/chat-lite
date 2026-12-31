@@ -35,6 +35,7 @@ export default function ImageLightbox({ src, alt = '图片预览', onClose, onPr
   const drag = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
   const pinch = useRef<{ distance: number; scale: number } | null>(null);
   const moved = useRef(false);
+  const backdropDown = useRef(false);
   const navRef = useRef<{ onPrev?: () => void; onNext?: () => void }>({});
   navRef.current = { onPrev, onNext };
   const [natural, setNatural] = useState<Size>();
@@ -114,7 +115,15 @@ export default function ImageLightbox({ src, alt = '图片预览', onClose, onPr
   const pointerPoint = (event: React.PointerEvent): Point => ({ x: event.clientX, y: event.clientY });
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if ((event.target as HTMLElement).closest('.image-lightbox__actions')) return;
+    const target = event.target as HTMLElement;
+    // Toolbar and prev/next arrows must keep their own click handling; they
+    // must never start a backdrop drag or capture the pointer.
+    if (target.closest('.image-lightbox__actions, .image-lightbox__nav')) {
+      backdropDown.current = false;
+      return;
+    }
+    // Only a press that starts on the backdrop itself can close the lightbox.
+    backdropDown.current = target === event.currentTarget;
     pointers.current.set(event.pointerId, pointerPoint(event));
     event.currentTarget.setPointerCapture(event.pointerId);
     moved.current = false;
@@ -148,6 +157,8 @@ export default function ImageLightbox({ src, alt = '图片预览', onClose, onPr
 
   const endPointer = (event: React.PointerEvent<HTMLDivElement>) => {
     const wasDrag = moved.current;
+    const wasBackdrop = backdropDown.current;
+    backdropDown.current = false;
     pointers.current.delete(event.pointerId);
     if (pointers.current.size < 2) pinch.current = null;
     if (pointers.current.size === 1) {
@@ -156,7 +167,7 @@ export default function ImageLightbox({ src, alt = '图片预览', onClose, onPr
     } else {
       drag.current = null;
     }
-    if (!wasDrag && event.target === event.currentTarget) onClose();
+    if (!wasDrag && wasBackdrop) onClose();
   };
 
   return createPortal(
