@@ -1,5 +1,5 @@
 import type { AnchorHTMLAttributes, MouseEvent } from 'react';
-import { markDownload, useDownloadLock } from './download';
+import { startUrlDownload, useDownloadBusy } from './download';
 
 type Props = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href' | 'download'> & {
   href: string;
@@ -9,27 +9,24 @@ type Props = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href' | 'download'> 
 };
 
 export default function DownloadLink({ href, name, size, downloadKey, onClick, children, ...rest }: Props) {
-  const [locked, claim] = useDownloadLock(downloadKey || href);
+  const key = downloadKey || href;
+  const busy = useDownloadBusy(key);
 
   const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
     onClick?.(event);
     if (event.defaultPrevented) return;
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    if (locked || !claim()) {
-      event.preventDefault();
-      return;
-    }
-    // Native download: keep the default anchor navigation so the browser handles
-    // Content-Disposition: attachment with its own download bar and progress.
-    markDownload({ url: href, name, size, key: downloadKey || href, claimed: true });
+    event.preventDefault();
+    if (busy) return;
+    startUrlDownload({ url: href, name, size, key });
   };
 
   return <a
     {...rest}
     href={href}
-    aria-disabled={locked || undefined}
-    aria-busy={locked || undefined}
-    data-downloading={locked || undefined}
+    aria-disabled={busy || undefined}
+    aria-busy={busy || undefined}
+    data-downloading={busy || undefined}
     onClick={handleClick}
   >{children}</a>;
 }

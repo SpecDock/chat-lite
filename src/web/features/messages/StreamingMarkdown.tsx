@@ -7,7 +7,7 @@ import { parseStreamingMarkdown } from './streamingMarkdownParser';
 import { appendReferenceDefinitions, collectMarkdownReferenceDefinitions } from './markdownReferences';
 import { fileTypeIconHtml, isPreviewImage } from './fileTypeIcon';
 import { hideMarkdownAttachments } from './attachmentLinks';
-import { markDownload } from '../../shared/download';
+import { startUrlDownload } from '../../shared/download';
 
 const md = new MarkdownIt({
   html: false,
@@ -75,9 +75,8 @@ function MarkdownRenderer({ content, attachmentPaths, onImageClick }: { content:
       const href = anchor.getAttribute('href') || '';
       if (href.includes('download=1') || anchor.hasAttribute('download')) {
         const name = anchor.querySelector('span')?.textContent || anchor.getAttribute('aria-label') || '文件';
-        // Keep the native anchor navigation: the browser's own download flow
-        // (download shelf/bubble + progress) handles the attachment response.
-        if (!markDownload({ url: href, name })) event.preventDefault();
+        event.preventDefault();
+        startUrlDownload({ url: href, name });
         return;
       }
     }

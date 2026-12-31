@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Check, Copy, Download } from 'lucide-react';
-import { fireBlobDownload, useDownloadLock } from '../../shared/download';
+import { startBlobDownload, useDownloadBusy } from '../../shared/download';
 import type { ShikiStreamTokenizer } from '@shikijs/stream';
 import {
   applyTokenRecall,
@@ -87,7 +87,7 @@ function StreamingCodeBlock({ code, lang, blockIndex, tokenizerStreaming, action
   const [copied, setCopied] = useState(false);
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileName = `code-${blockIndex + 1}.${extensionForLanguage(lang, resolvedLanguageRef.current)}`;
-  const [downloadLocked, claimDownload] = useDownloadLock(`blob:${fileName}`);
+  const downloadLocked = useDownloadBusy(`blob:${fileName}`);
 
   useEffect(() => {
     const generation = ++generationRef.current;
@@ -287,9 +287,9 @@ function StreamingCodeBlock({ code, lang, blockIndex, tokenizerStreaming, action
   };
 
   const download = () => {
-    if (actionsDisabled || downloadLocked || !claimDownload()) return;
+    if (actionsDisabled || downloadLocked) return;
     try {
-      fireBlobDownload(code, fileName, 'text/plain;charset=utf-8', true);
+      startBlobDownload(code, fileName, 'text/plain;charset=utf-8');
     } catch (error) {
       console.warn('[chat-lite] code download failed', error);
     }

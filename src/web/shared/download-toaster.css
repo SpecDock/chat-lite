@@ -36,6 +36,7 @@
   color: var(--cache-ink);
 }
 .download-toast__icon.is-done { background: rgba(93, 184, 114, 0.16); color: var(--success); }
+.download-toast__icon.is-error { background: color-mix(in srgb, var(--error) 14%, transparent); color: var(--error); }
 .download-toast__spin { animation: download-toast-spin 1s linear infinite; }
 
 .download-toast__body { flex: 1; min-width: 0; }
@@ -72,12 +73,17 @@
 .download-toast__bar span {
   position: absolute;
   inset: 0 auto 0 0;
-  width: 38%;
+  width: 0;
   border-radius: 999px;
   background: linear-gradient(90deg, var(--cache) 0%, var(--primary) 100%);
+  transition: width 0.18s linear;
+}
+.download-toast__bar.is-indeterminate span {
+  width: 38%;
   animation: download-toast-slide 1.1s ease-in-out infinite;
 }
-.download-toast__bar.is-done span { width: 100%; animation: none; background: var(--success); }
+.download-toast__bar.is-done span { background: var(--success); }
+.download-toast__bar.is-error span { background: var(--error); }
 
 .download-toast__hint { margin-top: 6px; font-size: 11px; color: var(--muted); }
 
@@ -117,8 +123,8 @@ button[data-downloading='true'] {
 @media (prefers-reduced-motion: reduce) {
   .download-toast { animation: none; }
   .download-toast__spin,
-  .download-toast__bar span { animation: none; }
-  .download-toast__bar span { left: 0; width: 100%; }
+  .download-toast__bar.is-indeterminate span { animation: none; }
+  .download-toast__bar span { transition: none; }
 }
 
 @media (max-width: 600px) {
