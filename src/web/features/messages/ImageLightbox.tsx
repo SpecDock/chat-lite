@@ -8,7 +8,7 @@ import './image-lightbox.css';
 
 gsap.registerPlugin(useGSAP);
 
-type Props = { src: string; alt?: string; onClose: () => void; onPrev?: () => void; onNext?: () => void };
+type Props = { src: string; alt?: string; onClose: () => void; onPrev?: () => void; onNext?: () => void; onImageLoaded?: (src: string) => void };
 type Size = { width: number; height: number };
 type Point = { x: number; y: number };
 
@@ -27,7 +27,7 @@ function fittedSize(image: Size, viewport: Size): Size {
   return { width: image.width * fit, height: image.height * fit };
 }
 
-export default function ImageLightbox({ src, alt = '图片预览', onClose, onPrev, onNext }: Props) {
+export default function ImageLightbox({ src, alt = '图片预览', onClose, onPrev, onNext, onImageLoaded }: Props) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const actionsRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -213,6 +213,7 @@ export default function ImageLightbox({ src, alt = '图片预览', onClose, onPr
             setNatural({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight });
             setLoading(false);
             setBroken(false);
+            onImageLoaded?.(src);
           }}
           onError={() => { setLoading(false); setBroken(true); }}
           style={base ? { width: base.width, height: base.height, transform: `translate(${pan.x}px, ${pan.y}px) scale(${scale})` } : undefined}

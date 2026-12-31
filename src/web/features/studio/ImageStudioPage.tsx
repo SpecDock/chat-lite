@@ -734,6 +734,8 @@ export default function ImageStudioPage() {
   const [detailError, setDetailError] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const confirmTimerRef = useRef<number | null>(null);
+  const preloadsRef = useRef<Map<string, HTMLImageElement>>(new Map());
+  const preloadTimerRef = useRef<number | null>(null);
   const [dragActive, setDragActive] = useState(false);
   const [pinningId, setPinningId] = useState<string | null>(null);
   referencesRef.current = references;
@@ -1058,30 +1060,69 @@ export default function ImageStudioPage() {
     setDetailId(next.id);
   };
 
-  // Warm up neighbouring full-size images so prev/next switching feels instant.
-  useEffect(() => {
-    const preload = (id?: string) => {
-      if (!id) return;
-      const image = new Image();
-      image.decoding = 'async';
-      image.src = studioFileUrl(id);
-    };
-    if (preview?.id) {
-      const index = zoomItems.findIndex(item => item.id === preview.id);
-      if (index >= 0) {
-        for (const delta of [-2, -1, 1, 2]) preload(zoomItems[index + delta]?.id);
-      }
+  const cancelPreloads = () => {
+    if (preloadTimerRef.current !== null) {
+      window.clearTimeout(preloadTimerRef.current);
+      preloadTimerRef.current = null;
+    }
+    for (const [id, image] of preloadsRef.current) {
+      image.onload = null;
+      image.onerror = null;
+      // Clearing src aborts an in-flight request so stale images do not hold
+      // connections while the user is jumping to a newer image.
+      image.src = '';
+      preloadsRef.current.delete(id);
+    }
+  };
+
+  const preloadImage = (id?: string) => {
+    if (!id || preloadsRef.current.has(id)) return;
+    const image = new Image();
+    image.decoding = 'async';
+    (image as HTMLImageElement & { fetchPriority?: string }).fetchPriority = 'low';
+    image.onload = () => preloadsRef.current.delete(id);
+    image.onerror = () => preloadsRef.current.delete(id);
+    preloadsRef.current.set(id, image);
+    image.src = studioFileUrl(id);
+  };
+
+  const warmAround = (centerId: string, kind: 'zoom' | 'detail') => {
+    if (kind === 'zoom') {
+      const index = zoomItems.findIndex(item => item.id === centerId);
+      if (index < 0) return;
+      // Nearest next first, then previous, then one extra step out.
+      for (const delta of [1, -1, 2, -2]) preloadImage(zoomItems[index + delta]?.id);
       return;
     }
-    if (detailId) {
-      const index = navItems.findIndex(item => item.id === detailId);
-      if (index < 0) return;
-      for (const delta of [-1, 1]) {
-        const neighbor = navItems[index + delta];
-        if (neighbor && neighbor.status === 'succeeded' && !neighbor.id.startsWith('local-')) preload(neighbor.id);
-      }
+    const index = navItems.findIndex(item => item.id === centerId);
+    if (index < 0) return;
+    for (const delta of [1, -1]) {
+      const neighbor = navItems[index + delta];
+      if (neighbor && neighbor.status === 'succeeded' && !neighbor.id.startsWith('local-')) preloadImage(neighbor.id);
     }
-  }, [preview?.id, detailId, items]);
+  };
+
+  // Whatever the user is looking at right now has top priority: any unfinished
+  // warmup is aborted on every switch. Neighbours are only warmed after the
+  // current image finished loading (zoom lightbox) or after switching settles
+  // (detail dialog), so rapid next-clicks never queue behind stale preloads.
+  useEffect(() => {
+    cancelPreloads();
+    if (preview?.id || !detailId) return;
+    const center = detailId;
+    preloadTimerRef.current = window.setTimeout(() => {
+      preloadTimerRef.current = null;
+      warmAround(center, 'detail');
+    }, 500);
+    return () => {
+      if (preloadTimerRef.current !== null) {
+        window.clearTimeout(preloadTimerRef.current);
+        preloadTimerRef.current = null;
+      }
+    };
+  }, [preview?.id, detailId]);
+
+  useEffect(() => () => cancelPreloads(), []);
 
   const cooldownLeft = Math.max(0, Math.ceil((cooldownUntil - cooldownNow) / 1000));
 
@@ -1349,6 +1390,7 @@ export default function ImageStudioPage() {
       onClose={() => setPreview(null)}
       onPrev={zoomHasPrev ? () => navigateZoom(-1) : undefined}
       onNext={zoomHasNext ? () => navigateZoom(1) : undefined}
+      onImageLoaded={() => { if (preview?.id) warmAround(preview.id, 'zoom'); }}
     />}
   </div>;
 }
