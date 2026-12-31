@@ -612,14 +612,11 @@ func (a *App) workspaceFile(w http.ResponseWriter, r *http.Request) {
 		fileName = *original
 	}
 	disposition := "inline"
-	if authsec.IsTextUploadName(fileName) {
-		w.Header().Set("Content-Type", mimeType)
-		w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if authsec.IsTextUploadName(fileName) || r.URL.Query().Get("download") == "1" {
 		disposition = "attachment; filename*=UTF-8''" + urlQuery(fileName)
-		w.Header().Set("Content-Disposition", disposition)
-	} else if r.URL.Query().Get("download") == "1" {
-		disposition = "attachment"
 	}
+	w.Header().Set("Content-Disposition", disposition)
 	http.ServeFile(w, r, path)
 	_ = mimeType
 	_ = size

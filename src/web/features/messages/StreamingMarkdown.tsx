@@ -7,7 +7,7 @@ import { parseStreamingMarkdown } from './streamingMarkdownParser';
 import { appendReferenceDefinitions, collectMarkdownReferenceDefinitions } from './markdownReferences';
 import { fileTypeIconHtml, isPreviewImage } from './fileTypeIcon';
 import { hideMarkdownAttachments } from './attachmentLinks';
-import { fireDownload } from '../../shared/download';
+import { markDownload } from '../../shared/download';
 
 const md = new MarkdownIt({
   html: false,
@@ -28,7 +28,7 @@ md.renderer.rules.image = (tokens, idx, options, env, self) => {
   }
   const name = alt.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] || char);
   const href = `${src}${src.includes('?') ? '&' : '?'}download=1`.replace(/"/g, '%22');
-  return `<a class="message-file" href="${href}" download>${fileTypeIconHtml(alt, 28)}<span>${name}</span></a>`;
+  return `<a class="message-file" href="${href}">${fileTypeIconHtml(alt, 28)}<span>${name}</span></a>`;
 };
 
 class MarkdownRenderBoundary extends Component<{ fallback: string; children: ReactNode }, { failed: boolean }> {
@@ -69,16 +69,16 @@ type AttachmentDisplay = { attachmentPaths?: ReadonlySet<string>; onImageClick?:
 function MarkdownRenderer({ content, attachmentPaths, onImageClick }: { content: string } & AttachmentDisplay) {
   const html = useMemo(() => renderMarkdown(content, attachmentPaths), [content, attachmentPaths]);
   const handleClick = (event: MouseEvent<HTMLDivElement>) => {
-    if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
-      const anchor = event.target instanceof Element ? event.target.closest('a[download], a.message-file') : null;
-      if (anchor instanceof HTMLAnchorElement) {
-        const href = anchor.getAttribute('href') || '';
-        if (href.includes('download=1') || anchor.hasAttribute('download')) {
-          event.preventDefault();
-          const name = anchor.querySelector('span')?.textContent || anchor.getAttribute('aria-label') || '文件';
-          fireDownload({ url: href, name });
-          return;
-        }
+    const anchor = event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
+      && event.target instanceof Element ? event.target.closest('a[download], a.message-file') : null;
+    if (anchor instanceof HTMLAnchorElement) {
+      const href = anchor.getAttribute('href') || '';
+      if (href.includes('download=1') || anchor.hasAttribute('download')) {
+        const name = anchor.querySelector('span')?.textContent || anchor.getAttribute('aria-label') || '文件';
+        // Keep the native anchor navigation: the browser's own download flow
+        // (download shelf/bubble + progress) handles the attachment response.
+        if (!markDownload({ url: href, name })) event.preventDefault();
+        return;
       }
     }
     const image = event.target instanceof HTMLImageElement ? event.target : null;

@@ -33,7 +33,7 @@ export default function DownloadToaster() {
           </span>
           <div className="download-toast__body">
             <div className="download-toast__title">
-              <span>{item.handedOff ? '已交由浏览器下载' : '正在开始下载'}</span>
+              <span>{item.handedOff ? '已启动浏览器下载' : '正在交给浏览器下载'}</span>
               {size && <small>{size}</small>}
             </div>
             <div className="download-toast__name" title={item.name}>
@@ -41,7 +41,7 @@ export default function DownloadToaster() {
               <span>{item.name}</span>
             </div>
             <div className={`download-toast__bar${item.handedOff ? ' is-done' : ''}`} aria-hidden="true"><span /></div>
-            <div className="download-toast__hint">{item.handedOff ? '实时进度与保存位置见浏览器下载栏' : '浏览器将弹出下载提示，可查看进度'}</div>
+            <div className="download-toast__hint">{item.handedOff ? '在浏览器下载栏查看实时进度与保存位置' : '浏览器下载栏会显示进度，请稍候'}</div>
           </div>
           <button type="button" className="download-toast__close" onClick={() => setItems(current => current.filter(x => x.id !== item.id))} aria-label="关闭下载提示" title="关闭"><X size={14} /></button>
         </div>;

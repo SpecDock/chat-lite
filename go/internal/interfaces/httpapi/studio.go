@@ -637,7 +637,13 @@ func streamStored(w http.ResponseWriter, r *http.Request, path, mimeType, dispos
 	w.Header().Set("Content-Type", mimeType)
 	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 	w.Header().Set("Content-Disposition", disposition)
-	w.Header().Set("Cache-Control", "private, max-age=3600")
+	// Attachment responses must hit the network so the browser's download shelf
+	// shows real progress instead of completing instantly from HTTP cache.
+	if strings.HasPrefix(strings.ToLower(disposition), "attachment") {
+		w.Header().Set("Cache-Control", "no-store")
+	} else {
+		w.Header().Set("Cache-Control", "private, max-age=3600")
+	}
 	w.WriteHeader(200)
 	_, _ = io.Copy(w, body)
 }

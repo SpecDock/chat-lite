@@ -85,11 +85,21 @@ export type FireDownloadOptions = {
   claimed?: boolean;
 };
 
-export function fireDownload(options: FireDownloadOptions): boolean {
+/**
+ * Claim a download and announce it to the in-app toaster.
+ * Returns false when the click falls inside the anti-double-click window.
+ * HTTP downloads must then let the browser follow the anchor natively, so the
+ * response's Content-Disposition: attachment drives the real browser download
+ * shelf / bubble with genuine progress.
+ */
+export function markDownload(options: FireDownloadOptions): boolean {
   const key = options.key || options.url;
   if (!options.claimed && !claimDownload(key)) return false;
-  nativeClick(options.url, options.name);
-  emitNotice({ name: options.name || '文件', size: options.size, kind: 'url' });
+  emitNotice({
+    name: options.name || '文件',
+    size: options.size,
+    kind: options.url.startsWith('blob:') || options.url.startsWith('data:') ? 'blob' : 'url',
+  });
   return true;
 }
 
