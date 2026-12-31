@@ -474,13 +474,30 @@ function StudioFrame({ item, onZoom, full }: { item: StudioImage; onZoom?: () =>
   const initialStatus = useRef(item.status);
   const [attempt, setAttempt] = useState(0);
   const [broken, setBroken] = useState(false);
-  const [loading, setLoading] = useState(item.status === 'succeeded');
+  const [loaded, setLoaded] = useState(false);
+  const [spinnerMinDone, setSpinnerMinDone] = useState(false);
+  const spinnerTimer = useRef<number | null>(null);
+  const showSpinner = item.status === 'succeeded' && !broken && (!loaded || !spinnerMinDone);
 
-  useEffect(() => {
+  // Reset before paint so a cached thumbnail/full image cannot fire its load
+  // event between render and effect and swallow the loading state.
+  useLayoutEffect(() => {
     setAttempt(0);
     setBroken(false);
-    setLoading(item.status === 'succeeded');
-  }, [item.id, item.status]);
+    setLoaded(false);
+    setSpinnerMinDone(false);
+    if (spinnerTimer.current !== null) window.clearTimeout(spinnerTimer.current);
+    spinnerTimer.current = window.setTimeout(() => {
+      spinnerTimer.current = null;
+      setSpinnerMinDone(true);
+    }, full ? 300 : 180);
+    return () => {
+      if (spinnerTimer.current !== null) {
+        window.clearTimeout(spinnerTimer.current);
+        spinnerTimer.current = null;
+      }
+    };
+  }, [item.id, item.status, full]);
 
   useGSAP(() => {
     if (item.status !== 'succeeded' || broken) return;
@@ -507,9 +524,9 @@ function StudioFrame({ item, onZoom, full }: { item: StudioImage; onZoom?: () =>
       draggable={false}
       loading={full ? undefined : 'lazy'}
       decoding="async"
-      onLoad={() => setLoading(false)}
+      onLoad={() => setLoaded(true)}
       onError={() => {
-        setLoading(false);
+        setLoaded(false);
         if (!full && attempt < 1) setAttempt(1);
         else setBroken(true);
       }}
@@ -517,7 +534,12 @@ function StudioFrame({ item, onZoom, full }: { item: StudioImage; onZoom?: () =>
     const content = onZoom
       ? <button type="button" className="studio-frame__open" onClick={onZoom} aria-label="查看大图">{image}</button>
       : image;
-    body = <>{content}{loading && <span className="studio-frame__loading" role="status" aria-label="图片加载中"><Loader2 size={22} className="studio-frame__spinner" aria-hidden="true" /></span>}</>;
+    body = <>
+      {content}
+      <span className={`studio-frame__loading${showSpinner ? ' is-visible' : ''}`} role="status" aria-label="图片加载中" aria-hidden={!showSpinner}>
+        <Loader2 size={full ? 26 : 22} className="studio-frame__spinner" aria-hidden="true" />
+      </span>
+    </>;
   }
 
   return <div ref={ref} className="studio-frame" aria-busy={item.status === 'running'}>{body}</div>;

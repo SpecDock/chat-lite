@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronLeft, ChevronRight, Copy, Download, Loader2, X } from 'lucide-react';
 import DownloadLink from '../../shared/DownloadLink';
@@ -14,6 +14,9 @@ type Point = { x: number; y: number };
 
 const MIN_SCALE = 0.5;
 const MAX_SCALE = 4;
+// Keep the loading indicator on screen long enough to read as a transition,
+// even when the image comes straight from the memory cache (preloaded peers).
+const MIN_SPINNER_MS = 300;
 
 function clampScale(value: number) {
   return Math.min(MAX_SCALE, Math.max(MIN_SCALE, value));
@@ -43,9 +46,11 @@ export default function ImageLightbox({ src, alt = '图片预览', onClose, onPr
   const [scale, setScale] = useState(1);
   const [pan, setPan] = useState<Point>({ x: 0, y: 0 });
   const [copied, setCopied] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
+  const [spinnerMinDone, setSpinnerMinDone] = useState(false);
   const [broken, setBroken] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const spinnerTimer = useRef<number | null>(null);
 
   const measure = () => {
     const viewport = viewportRef.current;
@@ -55,16 +60,31 @@ export default function ImageLightbox({ src, alt = '图片预览', onClose, onPr
   };
 
   // Switching to another image resets zoom/pan and shows the loading state
-  // until the new source actually decodes.
-  useEffect(() => {
-    setLoading(true);
+  // until the new source actually decodes. Layout effect so the reset happens
+  // before the browser can fire a cached image's load event.
+  useLayoutEffect(() => {
+    setLoaded(false);
+    setSpinnerMinDone(false);
     setBroken(false);
     setNatural(undefined);
     setBase(undefined);
     setScale(1);
     setPan({ x: 0, y: 0 });
     setCopied(false);
+    if (spinnerTimer.current !== null) window.clearTimeout(spinnerTimer.current);
+    spinnerTimer.current = window.setTimeout(() => {
+      spinnerTimer.current = null;
+      setSpinnerMinDone(true);
+    }, MIN_SPINNER_MS);
+    return () => {
+      if (spinnerTimer.current !== null) {
+        window.clearTimeout(spinnerTimer.current);
+        spinnerTimer.current = null;
+      }
+    };
   }, [src, attempt]);
+
+  const showSpinner = !broken && (!loaded || !spinnerMinDone);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -233,23 +253,28 @@ export default function ImageLightbox({ src, alt = '图片预览', onClose, onPr
       <div ref={viewportRef} className="image-lightbox__viewport">
         <img
           key={`${src}:${attempt}`}
-          className={`image-lightbox__stage${loading || broken ? ' is-loading' : ''}`}
+          className={`image-lightbox__stage${loaded && !broken ? '' : ' is-loading'}`}
           src={src}
           alt={alt}
           draggable={false}
           onLoad={event => {
             setNatural({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight });
-            setLoading(false);
+            setLoaded(true);
             setBroken(false);
             onImageLoaded?.(src);
           }}
-          onError={() => { setLoading(false); setBroken(true); }}
+          onError={() => { setLoaded(false); setBroken(true); }}
           style={base ? { width: base.width, height: base.height, transform: `translate(${pan.x}px, ${pan.y}px) scale(${scale})` } : undefined}
         />
-        {loading && !broken && <div className="image-lightbox__status" role="status" aria-live="polite">
+        <div
+          className={`image-lightbox__status${showSpinner ? ' is-visible' : ''}`}
+          role="status"
+          aria-live="polite"
+          aria-hidden={!showSpinner}
+        >
           <Loader2 size={28} className="image-lightbox__spinner" aria-hidden="true" />
           <span>正在加载图片…</span>
-        </div>}
+        </div>
         {broken && <div className="image-lightbox__status image-lightbox__status--error" role="alert">
           <span>图片加载失败</span>
           <button type="button" className="image-lightbox__retry" onClick={() => setAttempt(value => value + 1)}>重试</button>

@@ -610,8 +610,16 @@
   display: grid;
   place-items: center;
   pointer-events: none;
-  background: color-mix(in srgb, var(--surface-card) 70%, transparent);
+  background: color-mix(in srgb, var(--surface-card) 62%, transparent);
   color: var(--muted);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 200ms ease, visibility 0s linear 200ms;
+}
+.studio-frame__loading.is-visible {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 150ms ease, visibility 0s;
 }
 .studio-frame__spinner { animation: studio-frame-spin 0.85s linear infinite; }
 @keyframes studio-frame-spin { to { transform: rotate(360deg); } }
