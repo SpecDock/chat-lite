@@ -2216,6 +2216,49 @@ input:focus, textarea:focus {
   background: transparent;
 }
 
+/* Soft blur/fade at the seam between the message list and the composer */
+.chat-dock {
+  position: relative;
+  flex: 0 0 auto;
+  min-width: 0;
+}
+.chat-dock::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% - 1px);
+  height: 72px;
+  z-index: 2;
+  pointer-events: none;
+  background: linear-gradient(
+    to top,
+    var(--canvas) 0%,
+    color-mix(in srgb, var(--canvas) 82%, transparent) 32%,
+    color-mix(in srgb, var(--canvas) 42%, transparent) 66%,
+    transparent 100%
+  );
+  -webkit-backdrop-filter: blur(7px);
+  backdrop-filter: blur(7px);
+  -webkit-mask-image: linear-gradient(
+    to top,
+    #000 0%,
+    rgb(0 0 0 / 0.86) 34%,
+    rgb(0 0 0 / 0.38) 68%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to top,
+    #000 0%,
+    rgb(0 0 0 / 0.86) 34%,
+    rgb(0 0 0 / 0.38) 68%,
+    transparent 100%
+  );
+}
+@media (max-width: 640px) {
+  .chat-dock::before { height: 56px; }
+}
+
 @supports (scrollbar-gutter: stable both-edges) {
   /* Reserve the same classic scrollbar space as the messages, without showing a scrollbar here. */
   .chat-composer { overflow: hidden; }

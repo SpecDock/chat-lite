@@ -2284,39 +2284,41 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
               if (!found && target) setConversationError(target.conversationId, '消息已不存在');
             }}
           />
-          <MessageInput
-            conversationId={currentConversationId}
-            contextUsage={contextUsage}
-            onWorkspace={openWorkspace}
-            disabled={interactionBusy || Boolean(editingMessageId) || Boolean(deleteTarget)}
-            sending={Boolean(currentTask) || conversationStreaming}
-            refillText={refill.text}
-            refillKey={refill.key}
-            pending={pending}
-            onSend={send}
-            onCancel={cancelCurrentRequest}
-            onRemoveImage={id => setPendingByConversation(cache => ({
-              ...cache,
-              [currentKey]: (cache[currentKey] || []).filter(attachment => attachment.id !== id)
-            }))}
-            onPreviewImage={(src, alt) => setImagePreview({ src, alt })}
-            onImage={async file => {
-              const uploadKey = currentRef.current || EMPTY_CONVERSATION_KEY;
-              const validationError = getUploadValidationError(file);
-              if (validationError) {
-                setConversationError(resolveKey(uploadKey), validationError);
-                return;
-              }
-              try {
-                const conversationId = await ensureUploadConversation(uploadKey);
-                const result = await api.upload(file, conversationId);
-                const targetKey = resolveKey(uploadKey);
-                setPendingByConversation(cache => ({ ...cache, [targetKey]: [...(cache[targetKey] || []), result.attachment] }));
-              } catch (cause) {
-                setConversationError(resolveKey(uploadKey), cause instanceof Error ? `上传失败：${cause.message}` : '上传失败，请重试');
-              }
-            }}
-          />
+          <div className="chat-dock">
+            <MessageInput
+              conversationId={currentConversationId}
+              contextUsage={contextUsage}
+              onWorkspace={openWorkspace}
+              disabled={interactionBusy || Boolean(editingMessageId) || Boolean(deleteTarget)}
+              sending={Boolean(currentTask) || conversationStreaming}
+              refillText={refill.text}
+              refillKey={refill.key}
+              pending={pending}
+              onSend={send}
+              onCancel={cancelCurrentRequest}
+              onRemoveImage={id => setPendingByConversation(cache => ({
+                ...cache,
+                [currentKey]: (cache[currentKey] || []).filter(attachment => attachment.id !== id)
+              }))}
+              onPreviewImage={(src, alt) => setImagePreview({ src, alt })}
+              onImage={async file => {
+                const uploadKey = currentRef.current || EMPTY_CONVERSATION_KEY;
+                const validationError = getUploadValidationError(file);
+                if (validationError) {
+                  setConversationError(resolveKey(uploadKey), validationError);
+                  return;
+                }
+                try {
+                  const conversationId = await ensureUploadConversation(uploadKey);
+                  const result = await api.upload(file, conversationId);
+                  const targetKey = resolveKey(uploadKey);
+                  setPendingByConversation(cache => ({ ...cache, [targetKey]: [...(cache[targetKey] || []), result.attachment] }));
+                } catch (cause) {
+                  setConversationError(resolveKey(uploadKey), cause instanceof Error ? `上传失败：${cause.message}` : '上传失败，请重试');
+                }
+              }}
+            />
+          </div>
         <WorkspaceDialog
           open={workspaceOpen && Boolean(currentConversationId)}
           conversationId={currentConversationId}
