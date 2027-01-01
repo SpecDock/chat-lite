@@ -15,7 +15,11 @@ import (
 func themeToolProps() map[string]any {
 	props := make(map[string]any, len(themes.TokenKeys))
 	for _, key := range themes.TokenKeys {
-		props[key] = map[string]any{"type": "string", "description": "主题 token " + key}
+		description := themes.TokenDescriptions[key]
+		if description == "" {
+			description = "主题 token " + key
+		}
+		props[key] = map[string]any{"type": "string", "description": key + "：" + description}
 	}
 	return props
 }

@@ -77,6 +77,7 @@ func scanTheme(row interface{ Scan(...any) error }) (Theme, error) {
 	if len(raw) > 0 {
 		_ = json.Unmarshal(raw, &t.Tokens)
 	}
+	t.Tokens = fillTokenDefaults(t.Scheme, t.Tokens)
 	if owner != nil {
 		t.OwnerUserID = *owner
 	}
@@ -218,6 +219,7 @@ func ListForUser(ctx context.Context, pool *pgxpool.Pool, userID string) (Payloa
 		}
 		t.Tokens = Tokens{}
 		_ = json.Unmarshal(raw, &t.Tokens)
+		t.Tokens = fillTokenDefaults(t.Scheme, t.Tokens)
 		out.MyThemes = append(out.MyThemes, toItem(t, userID, activeID, applied))
 	}
 	rows.Close()
@@ -248,6 +250,7 @@ func ListForUser(ctx context.Context, pool *pgxpool.Pool, userID string) (Payloa
 		}
 		t.Tokens = Tokens{}
 		_ = json.Unmarshal(raw, &t.Tokens)
+		t.Tokens = fillTokenDefaults(t.Scheme, t.Tokens)
 		item := toItem(t, userID, activeID, applied)
 		out.Market = append(out.Market, item)
 	}

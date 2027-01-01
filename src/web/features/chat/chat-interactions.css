@@ -10,46 +10,57 @@
 }
 
 .convs .conv-list > .conv.active {
-  box-shadow: inset 2px 0 var(--primary);
+  box-shadow: inset 2px 0 var(--sidebar-accent);
 }
 
 .convs .conv-list > .conv:active {
-  background: color-mix(in srgb, var(--surface-dark-elevated) 92%, var(--on-dark));
-  color: var(--on-dark);
+  background: color-mix(in srgb, var(--sidebar-item-active) 92%, var(--sidebar-fg));
+  color: var(--sidebar-fg);
 }
 
 .convs .conversation-menu-trigger[aria-expanded='true'],
 .convs .conversation-menu-trigger:focus-visible {
-  background: rgba(250, 249, 245, 0.1);
-  color: var(--on-dark);
+  background: var(--sidebar-item-hover);
+  color: var(--sidebar-fg);
 }
 
 .convs .conv-actions > :is(.studio-nav, .conversation-search-trigger):active:not(:disabled),
 .convs .conversation-menu-trigger:active:not(:disabled) {
-  background: rgba(250, 249, 245, 0.15);
+  background: color-mix(in srgb, var(--sidebar-item-active) 86%, var(--sidebar-fg));
   transform: none;
 }
 
-.convs .conv-actions > .new-conv:not(:disabled),
+.convs .conv-actions > .new-conv:not(:disabled) {
+  background: var(--sidebar-accent);
+  color: var(--sidebar-accent-fg);
+}
+
+.convs .conv-actions > .new-conv:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--sidebar-accent) 88%, var(--sidebar-fg));
+}
+
+.convs .conv-actions > .new-conv:active:not(:disabled) {
+  background: color-mix(in srgb, var(--sidebar-accent) 76%, var(--sidebar-fg));
+  transform: none;
+}
+
+.convs .conv-actions > .new-conv:focus-visible { outline-color: var(--sidebar-fg); }
+
 .chat-composer .send-button:not(.sending):not(:disabled),
 .rename-conversation-dialog .conversation-dialog-confirm:not(:disabled) {
   background: var(--primary-active);
 }
 
-.convs .conv-actions > .new-conv:hover:not(:disabled),
 .chat-composer .send-button:not(.sending):hover:not(:disabled),
 .rename-conversation-dialog .conversation-dialog-confirm:hover:not(:disabled) {
   background: color-mix(in srgb, var(--primary-active) 88%, var(--ink));
 }
 
-.convs .conv-actions > .new-conv:active:not(:disabled),
 .chat-composer .send-button:not(.sending):active:not(:disabled),
 .rename-conversation-dialog .conversation-dialog-confirm:active:not(:disabled) {
   background: color-mix(in srgb, var(--primary-active) 76%, var(--ink));
   transform: none;
 }
-
-.convs .conv-actions > .new-conv:focus-visible { outline-color: var(--on-dark); }
 
 .conversation-actions-overlay .conversation-actions-menu {
   background: var(--canvas);

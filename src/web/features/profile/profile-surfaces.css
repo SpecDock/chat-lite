@@ -33,7 +33,7 @@
 }
 
 .modal-backdrop.profile-backdrop {
-  background: rgb(29 23 19 / 0.42);
+  background: var(--overlay);
 }
 
 .profile-backdrop > .profile-modal {

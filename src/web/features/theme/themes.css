@@ -170,9 +170,11 @@
   gap: 5px;
   padding: 6px 5px;
   border-radius: 6px;
-  background: var(--t-raised);
-  border: 1px solid var(--t-hairline);
+  background: var(--t-sidebar);
+  border: 1px solid var(--t-sidebar-border);
 }
+.theme-preview__side .theme-preview__line { background: color-mix(in srgb, var(--t-sidebar-foreground) 42%, transparent); }
+.theme-preview__side .theme-preview__line--strong { background: var(--t-sidebar-foreground); }
 .theme-preview__line { display: block; height: 5px; border-radius: 999px; background: color-mix(in srgb, var(--t-ink) 16%, transparent); }
 .theme-preview__line--strong { background: var(--t-ink); opacity: 0.85; height: 6px; }
 .theme-preview__line--short { width: 62%; }
