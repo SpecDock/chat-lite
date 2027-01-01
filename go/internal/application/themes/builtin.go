@@ -34,7 +34,7 @@ var TokenKeys = []string{
 	"topbar", "topbarForeground", "topbarMuted",
 	"assistantBubble", "userBubble", "userBubbleForeground",
 	"overlay", "success", "link", "codeBackground", "codeForeground",
-	"fontBody", "fontDisplay", "fontCode",
+	"fontFamily",
 }
 
 // TokenDescriptions 给出每个主题字段的中文用途说明，供 AI 工具 schema 与文档使用。
@@ -85,9 +85,7 @@ var TokenDescriptions = map[string]string{
 	"link":                    "正文与消息内链接文字颜色",
 	"codeBackground":          "代码块背景色",
 	"codeForeground":          "代码块正文文字颜色",
-	"fontBody":                "界面与对话正文的无衬线字体栈；首个字体必须是免费开源字体，可用逗号追加回退字体",
-	"fontDisplay":             "品牌名、标题、弹窗大标题的展示字体栈；首个字体必须是免费开源字体",
-	"fontCode":                "代码块、行内代码、路径的等宽字体栈；首个字体必须是免费开源字体",
+	"fontFamily":              "全局字体栈：统一应用于全站所有文字（侧边栏、顶栏与邮箱、输入框、按钮、弹窗、消息正文、标题、代码块等），修改这一项即可统一更换全部字体；首个字体必须是免费开源字体，可用逗号追加回退字体",
 }
 
 // AllowedFonts 是允许用作主题首选字体的免费开源字体（均来自 Google Fonts，OFL/Apache 等开源许可）。
@@ -122,9 +120,8 @@ var tokenKeySet = func() map[string]bool {
 type Tokens map[string]string
 
 const (
-	DefaultFontBody    = `Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`
-	DefaultFontDisplay = `"Cormorant Garamond", "EB Garamond", Georgia, serif`
-	DefaultFontCode    = `"JetBrains Mono", "SFMono-Regular", Consolas, ui-monospace, monospace`
+	// DefaultFontFamily 是三套内置主题共用的全局字体栈：拉丁字符使用 Inter，中文回退到常见系统无衬线字体。
+	DefaultFontFamily = `Inter, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`
 )
 
 // BuiltinThemes 返回三套内置主题：默认（当前暖色）、标准浅色、标准深色。
@@ -179,117 +176,111 @@ func BuiltinThemes() []Theme {
 				"link":                    "#a9583e",
 				"codeBackground":          "#f5f0e8",
 				"codeForeground":          "#141413",
-				"fontBody":                DefaultFontBody,
-				"fontDisplay":             DefaultFontDisplay,
-				"fontCode":                DefaultFontCode,
+				"fontFamily":              DefaultFontFamily,
 			},
 		},
 		{
 			ID: BuiltinLightID, Name: "标准浅色", Scheme: "light", Source: "builtin", MarketVisible: false,
 			Tokens: Tokens{
-				"paper":                   "oklch(0.995 0 0)",
-				"raised":                  "oklch(1 0 0)",
-				"field":                   "oklch(0.966 0 0)",
-				"ink":                     "oklch(0.18 0 0)",
-				"inkSoft":                 "oklch(0.5 0 0)",
-				"hairline":                "oklch(0.18 0 0 / 0.1)",
-				"fieldLine":               "oklch(0.85 0 0)",
-				"primary":                 "oklch(0.22 0 0)",
-				"primaryDeep":             "oklch(0.14 0 0)",
-				"primaryForeground":       "oklch(0.99 0 0)",
-				"primarySoft":             "oklch(0.18 0 0 / 0.1)",
-				"washRest":                "oklch(0.18 0 0 / 0.04)",
-				"washHover":               "oklch(0.18 0 0 / 0.07)",
-				"ring":                    "oklch(0.22 0 0)",
-				"secondary":               "oklch(0.96 0 0)",
-				"secondaryForeground":     "oklch(0.2 0 0)",
-				"accent":                  "oklch(0.95 0.012 240)",
-				"accentForeground":        "oklch(0.25 0.02 240)",
-				"destructive":             "oklch(0.577 0.245 27.33)",
-				"destructiveText":         "oklch(0.52 0.2 27)",
-				"warning":                 "oklch(0.96 0.06 85)",
-				"warningForeground":       "oklch(0.33 0.08 75)",
-				"warningText":             "oklch(0.52 0.17 75)",
-				"mediaDim":                "transparent",
-				"avatarBackdrop":          "transparent",
+				"paper":                   "#ffffff",
+				"raised":                  "#ffffff",
+				"field":                   "#f4f4f5",
+				"ink":                     "#09090b",
+				"inkSoft":                 "#71717a",
+				"hairline":                "#e4e4e7",
+				"fieldLine":               "#d4d4d8",
+				"primary":                 "#18181b",
+				"primaryDeep":             "#09090b",
+				"primaryForeground":       "#fafafa",
+				"primarySoft":             "rgba(24, 24, 27, 0.08)",
+				"washRest":                "rgba(9, 9, 11, 0.03)",
+				"washHover":               "rgba(9, 9, 11, 0.06)",
+				"ring":                    "rgba(24, 24, 27, 0.35)",
+				"secondary":               "#f4f4f5",
+				"secondaryForeground":     "#18181b",
+				"accent":                  "#eff6ff",
+				"accentForeground":        "#1d4ed8",
+				"destructive":             "#dc2626",
+				"destructiveText":         "#b91c1c",
+				"warning":                 "#fef3c7",
+				"warningForeground":       "#78350f",
+				"warningText":             "#b45309",
+				"mediaDim":                "rgba(9, 9, 11, 0.55)",
+				"avatarBackdrop":          "#f4f4f5",
 				"radius":                  "0.5rem",
-				"sidebar":                 "#181715",
-				"sidebarForeground":       "#faf9f5",
-				"sidebarForegroundMuted":  "#a09d96",
-				"sidebarBorder":           "rgba(250, 249, 245, 0.14)",
+				"sidebar":                 "#fafafa",
+				"sidebarForeground":       "#18181b",
+				"sidebarForegroundMuted":  "#71717a",
+				"sidebarBorder":           "rgba(9, 9, 11, 0.1)",
 				"sidebarItem":             "transparent",
-				"sidebarItemHover":        "#1f1e1b",
-				"sidebarItemActive":       "#252320",
-				"sidebarAccent":           "oklch(0.22 0 0)",
-				"sidebarAccentForeground": "oklch(0.99 0 0)",
-				"topbar":                  "oklch(1 0 0 / 0.92)",
-				"topbarForeground":        "oklch(0.18 0 0)",
-				"topbarMuted":             "oklch(0.5 0 0)",
-				"assistantBubble":         "oklch(1 0 0 / 0.74)",
-				"userBubble":              "oklch(0.22 0 0)",
-				"userBubbleForeground":    "oklch(0.99 0 0)",
-				"overlay":                 "oklch(0.18 0 0 / 0.32)",
-				"success":                 "oklch(0.62 0.16 145)",
-				"link":                    "oklch(0.14 0 0)",
-				"codeBackground":          "oklch(0.966 0 0)",
-				"codeForeground":          "oklch(0.18 0 0)",
-				"fontBody":                DefaultFontBody,
-				"fontDisplay":             DefaultFontDisplay,
-				"fontCode":                DefaultFontCode,
+				"sidebarItemHover":        "#f4f4f5",
+				"sidebarItemActive":       "#e4e4e7",
+				"sidebarAccent":           "#18181b",
+				"sidebarAccentForeground": "#fafafa",
+				"topbar":                  "rgba(255, 255, 255, 0.92)",
+				"topbarForeground":        "#09090b",
+				"topbarMuted":             "#71717a",
+				"assistantBubble":         "rgba(244, 244, 245, 0.85)",
+				"userBubble":              "#18181b",
+				"userBubbleForeground":    "#fafafa",
+				"overlay":                 "rgba(9, 9, 11, 0.4)",
+				"success":                 "#16a34a",
+				"link":                    "#2563eb",
+				"codeBackground":          "#f4f4f5",
+				"codeForeground":          "#18181b",
+				"fontFamily":              DefaultFontFamily,
 			},
 		},
 		{
 			ID: BuiltinDarkID, Name: "标准深色", Scheme: "dark", Source: "builtin", MarketVisible: false,
 			Tokens: Tokens{
-				"paper":                   "oklch(0.17 0.008 60)",
-				"raised":                  "oklch(0.215 0.01 60)",
-				"field":                   "oklch(0.255 0.01 60)",
-				"ink":                     "oklch(0.95 0.008 60)",
-				"inkSoft":                 "oklch(0.72 0.012 60)",
-				"hairline":                "oklch(0.95 0.008 60 / 0.14)",
-				"fieldLine":               "oklch(0.4 0.012 60)",
-				"primary":                 "oklch(0.84 0.045 60)",
-				"primaryDeep":             "oklch(0.76 0.055 55)",
-				"primaryForeground":       "oklch(0.18 0.01 60)",
-				"primarySoft":             "oklch(0.95 0.01 60 / 0.12)",
-				"washRest":                "oklch(0.95 0.01 60 / 0.06)",
-				"washHover":               "oklch(0.95 0.01 60 / 0.1)",
-				"ring":                    "oklch(0.84 0.045 60 / 0.55)",
-				"secondary":               "oklch(0.27 0.01 60)",
-				"secondaryForeground":     "oklch(0.9 0.008 60)",
-				"accent":                  "oklch(0.29 0.02 245)",
-				"accentForeground":        "oklch(0.92 0.012 230)",
-				"destructive":             "oklch(0.62 0.2 25)",
-				"destructiveText":         "oklch(0.77 0.14 25)",
-				"warning":                 "oklch(0.33 0.06 80)",
-				"warningForeground":       "oklch(0.9 0.06 85)",
-				"warningText":             "oklch(0.8 0.12 80)",
-				"mediaDim":                "oklch(0.08 0 0 / 0.66)",
-				"avatarBackdrop":          "oklch(0.3 0.012 60)",
+				"paper":                   "#09090b",
+				"raised":                  "#18181b",
+				"field":                   "#27272a",
+				"ink":                     "#fafafa",
+				"inkSoft":                 "#a1a1aa",
+				"hairline":                "rgba(250, 250, 250, 0.12)",
+				"fieldLine":               "#3f3f46",
+				"primary":                 "#fafafa",
+				"primaryDeep":             "#e4e4e7",
+				"primaryForeground":       "#18181b",
+				"primarySoft":             "rgba(250, 250, 250, 0.1)",
+				"washRest":                "rgba(250, 250, 250, 0.05)",
+				"washHover":               "rgba(250, 250, 250, 0.09)",
+				"ring":                    "rgba(250, 250, 250, 0.4)",
+				"secondary":               "#27272a",
+				"secondaryForeground":     "#fafafa",
+				"accent":                  "#172554",
+				"accentForeground":        "#bfdbfe",
+				"destructive":             "#ef4444",
+				"destructiveText":         "#fca5a5",
+				"warning":                 "#422006",
+				"warningForeground":       "#fde68a",
+				"warningText":             "#fbbf24",
+				"mediaDim":                "rgba(0, 0, 0, 0.72)",
+				"avatarBackdrop":          "#27272a",
 				"radius":                  "0.5rem",
-				"sidebar":                 "oklch(0.145 0.008 60)",
-				"sidebarForeground":       "oklch(0.95 0.008 60)",
-				"sidebarForegroundMuted":  "oklch(0.68 0.012 60)",
-				"sidebarBorder":           "oklch(0.95 0.008 60 / 0.14)",
+				"sidebar":                 "#09090b",
+				"sidebarForeground":       "#fafafa",
+				"sidebarForegroundMuted":  "#a1a1aa",
+				"sidebarBorder":           "rgba(250, 250, 250, 0.12)",
 				"sidebarItem":             "transparent",
-				"sidebarItemHover":        "oklch(0.2 0.01 60)",
-				"sidebarItemActive":       "oklch(0.245 0.01 60)",
-				"sidebarAccent":           "oklch(0.84 0.045 60)",
-				"sidebarAccentForeground": "oklch(0.18 0.01 60)",
-				"topbar":                  "oklch(0.215 0.01 60 / 0.92)",
-				"topbarForeground":        "oklch(0.95 0.008 60)",
-				"topbarMuted":             "oklch(0.72 0.012 60)",
-				"assistantBubble":         "oklch(0.215 0.01 60 / 0.74)",
-				"userBubble":              "oklch(0.84 0.045 60)",
-				"userBubbleForeground":    "oklch(0.18 0.01 60)",
-				"overlay":                 "oklch(0.05 0 0 / 0.55)",
-				"success":                 "oklch(0.72 0.14 145)",
-				"link":                    "oklch(0.76 0.055 55)",
-				"codeBackground":          "oklch(0.255 0.01 60)",
-				"codeForeground":          "oklch(0.95 0.008 60)",
-				"fontBody":                DefaultFontBody,
-				"fontDisplay":             DefaultFontDisplay,
-				"fontCode":                DefaultFontCode,
+				"sidebarItemHover":        "#18181b",
+				"sidebarItemActive":       "#27272a",
+				"sidebarAccent":           "#fafafa",
+				"sidebarAccentForeground": "#09090b",
+				"topbar":                  "rgba(9, 9, 11, 0.92)",
+				"topbarForeground":        "#fafafa",
+				"topbarMuted":             "#a1a1aa",
+				"assistantBubble":         "rgba(24, 24, 27, 0.85)",
+				"userBubble":              "#fafafa",
+				"userBubbleForeground":    "#09090b",
+				"overlay":                 "rgba(0, 0, 0, 0.7)",
+				"success":                 "#22c55e",
+				"link":                    "#60a5fa",
+				"codeBackground":          "#18181b",
+				"codeForeground":          "#fafafa",
+				"fontFamily":              DefaultFontFamily,
 			},
 		},
 	}
@@ -337,7 +328,51 @@ func validColor(value string) bool {
 }
 
 func isFontKey(key string) bool {
-	return key == "fontBody" || key == "fontDisplay" || key == "fontCode"
+	return key == "fontFamily"
+}
+
+// legacyFontKeys 兼容旧版主题 JSON 的字体字段；现在统一映射到全局 fontFamily。
+var legacyFontKeys = []string{"fontFamily", "fontBody", "fontDisplay", "fontCode"}
+
+func isLegacyFontKey(key string) bool {
+	for _, candidate := range legacyFontKeys {
+		if key == candidate {
+			return true
+		}
+	}
+	return false
+}
+
+// normalizeThemeTokens 先统一处理字体字段（fontFamily 优先，其次兼容旧 fontBody/fontDisplay/fontCode），
+// 再校验并返回其余 token。这样旧主题导入/更新时不会因为旧字体字段报错，也不会让多个字体字段各改各的。
+func normalizeThemeTokens(tokens map[string]string) (map[string]string, error) {
+	out := make(map[string]string, len(tokens))
+	for _, key := range legacyFontKeys {
+		raw, ok := tokens[key]
+		if !ok {
+			continue
+		}
+		value, err := validateTokenValue("fontFamily", raw)
+		if err != nil {
+			return nil, err
+		}
+		out["fontFamily"] = value
+		break
+	}
+	for key, raw := range tokens {
+		if isLegacyFontKey(key) {
+			continue
+		}
+		if !tokenKeySet[key] {
+			return nil, fmt.Errorf("不支持的 token：%s", key)
+		}
+		value, err := validateTokenValue(key, raw)
+		if err != nil {
+			return nil, err
+		}
+		out[key] = value
+	}
+	return out, nil
 }
 
 func firstFontFamily(value string) string {
@@ -380,7 +415,7 @@ func validateTokenValue(key, raw string) (string, error) {
 		}
 	case isFontKey(key):
 		if !validFontFamily(value) {
-			return "", fmt.Errorf("token %s 必须使用免费开源字体作为首选字体（Google Fonts 免费开源字体，如 Noto Sans SC、Noto Serif SC、Inter、JetBrains Mono 等），可用逗号追加回退字体", key)
+			return "", fmt.Errorf("token %s 必须使用免费开源字体作为首选字体（Google Fonts 免费开源字体，如 Noto Sans SC、Noto Serif SC、Inter、ZCOOL KuaiLe 等），可用逗号追加回退字体", key)
 		}
 	default:
 		if !validColor(value) {
@@ -405,14 +440,11 @@ func ValidateTheme(name, scheme string, tokens map[string]string) (string, strin
 		return "", "", nil, fmt.Errorf("scheme 必须是 light 或 dark")
 	}
 	normalized := baseTokens(scheme)
-	for key, raw := range tokens {
-		if !tokenKeySet[key] {
-			return "", "", nil, fmt.Errorf("不支持的 token：%s", key)
-		}
-		value, err := validateTokenValue(key, raw)
-		if err != nil {
-			return "", "", nil, err
-		}
+	parsed, err := normalizeThemeTokens(tokens)
+	if err != nil {
+		return "", "", nil, err
+	}
+	for key, value := range parsed {
 		normalized[key] = value
 	}
 	return name, scheme, normalized, nil
@@ -420,16 +452,5 @@ func ValidateTheme(name, scheme string, tokens map[string]string) (string, strin
 
 // ValidatePartialTokens 校验局部 tokens（用于 theme_update），返回规范化后的字段。
 func ValidatePartialTokens(tokens map[string]string) (map[string]string, error) {
-	out := make(map[string]string, len(tokens))
-	for key, raw := range tokens {
-		if !tokenKeySet[key] {
-			return nil, fmt.Errorf("不支持的 token：%s", key)
-		}
-		value, err := validateTokenValue(key, raw)
-		if err != nil {
-			return nil, err
-		}
-		out[key] = value
-	}
-	return out, nil
+	return normalizeThemeTokens(tokens)
 }

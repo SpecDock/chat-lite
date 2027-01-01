@@ -16,7 +16,7 @@ export const THEME_TOKEN_KEYS = [
   'topbar', 'topbarForeground', 'topbarMuted',
   'assistantBubble', 'userBubble', 'userBubbleForeground',
   'overlay', 'success', 'link', 'codeBackground', 'codeForeground',
-  'fontBody', 'fontDisplay', 'fontCode',
+  'fontFamily',
 ] as const;
 
 export type ThemeTokenKey = (typeof THEME_TOKEN_KEYS)[number];
@@ -34,7 +34,7 @@ export const OPEN_SOURCE_FONTS = [
 ];
 
 const OPEN_SOURCE_FONT_SET = new Set(OPEN_SOURCE_FONTS.map(name => name.toLowerCase()));
-const FONT_TOKEN_KEYS = ['fontBody', 'fontDisplay', 'fontCode'] as const;
+const FONT_TOKEN_KEYS = ['fontFamily'] as const;
 const loadedFontLinks = new Map<string, HTMLLinkElement>();
 
 const CACHE_KEY = 'chat-lite:theme';

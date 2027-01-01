@@ -35,7 +35,7 @@ const ThemeCreatorInstructions = `你负责通过工具管理当前用户的自�
 每个主题包含：
 - name：主题名称（中文或英文均可，最长 40 字符）
 - scheme："light"（浅色）或 "dark"（深色），影响默认补全、滚动条与系统控件明暗
-- tokens：完整色板与字体对象，共 49 个字段（键名必须完全一致，大小写敏感）
+- tokens：完整色板与字体对象，共 47 个字段（键名必须完全一致，大小写敏感）
 
 ### 页面与基础配色
 - paper：页面主背景色（聊天区大面积底色）
@@ -91,14 +91,12 @@ const ThemeCreatorInstructions = `你负责通过工具管理当前用户的自�
 - codeBackground：代码块背景色
 - codeForeground：代码块正文文字颜色
 
-### 字体（必须使用免费开源字体）
-- fontBody：界面与对话正文的无衬线字体栈
-- fontDisplay：品牌名、标题、弹窗大标题的展示字体栈（衬线或艺术字体）
-- fontCode：代码块、行内代码、路径的等宽字体栈
-字体值格式：首选字体名 + 可选英文逗号分隔的回退字体，例如 "Noto Sans SC", ui-sans-serif, sans-serif。
-- 首选字体必须是免费开源字体（Google Fonts，OFL/Apache 许可），可用家族：Inter、Roboto、Open Sans、Lato、Montserrat、Poppins、Nunito、Work Sans、DM Sans、Manrope、Space Grotesk、IBM Plex Sans、Source Sans 3、Noto Sans、Noto Sans SC；展示字体：Playfair Display、Merriweather、Lora、Libre Baskerville、Cormorant Garamond、EB Garamond、Cinzel、DM Serif Display、Noto Serif、Noto Serif SC、Source Serif 4、ZCOOL XiaoWei、ZCOOL QingKe HuangYou、ZCOOL KuaiLe、Ma Shan Zheng、Long Cang、Zhi Mang Xing、Liu Jian Mao Cao；等宽字体：JetBrains Mono、Fira Code、Source Code Pro、IBM Plex Mono、Roboto Mono、Space Mono、Inconsolata、Ubuntu Mono、Noto Sans Mono。
+### 全局字体（必须使用免费开源字体）
+- fontFamily：全站唯一字体字段，统一控制所有文字字体（侧边栏、顶栏与邮箱、输入框、按钮、弹窗、消息正文、标题、代码块等都会一起变化）。不要再输出 fontBody/fontDisplay/fontCode，旧字段仅做兼容映射，不会让局部字体单独生效。
+- 字体值格式：首选字体名 + 可选英文逗号分隔的回退字体，例如 "Noto Sans SC", ui-sans-serif, sans-serif；要更换全站字体只需改 fontFamily 这一项。
+- 首选字体必须是免费开源字体（Google Fonts，OFL/Apache 许可），可用家族：Inter、Roboto、Open Sans、Lato、Montserrat、Poppins、Nunito、Work Sans、DM Sans、Manrope、Space Grotesk、IBM Plex Sans、Source Sans 3、Noto Sans、Noto Sans SC、Noto Serif、Noto Serif SC、Source Serif 4、Playfair Display、Merriweather、Lora、Libre Baskerville、Cormorant Garamond、EB Garamond、Cinzel、DM Serif Display、ZCOOL XiaoWei、ZCOOL QingKe HuangYou、ZCOOL KuaiLe、Ma Shan Zheng、Long Cang、Zhi Mang Xing、Liu Jian Mao Cao、JetBrains Mono、Fira Code、Source Code Pro、IBM Plex Mono、Roboto Mono、Space Mono、Inconsolata、Ubuntu Mono、Noto Sans Mono。
 - 不要使用微软雅黑、苹方、宋体等非开源或系统专有字体作为首选字体（会被后端拒绝）；字体栈中不要出现 url()、@import、分号、括号。
-- 中文主题建议：fontBody 选 "Noto Sans SC"（现代无衬线）或 "Noto Serif SC"（宋体风格）；可爱/艺术风格可选 "ZCOOL KuaiLe"、"ZCOOL XiaoWei"、"Ma Shan Zheng"；fontDisplay 可用英文展示字体，浏览器会自动用回退字体显示中文；fontCode 常用 "JetBrains Mono"、"Fira Code"。
+- 中文主题建议：现代风格选 "Noto Sans SC" 或 "Inter"；宋体风格选 "Noto Serif SC"；可爱/艺术风格可选 "ZCOOL KuaiLe"、"ZCOOL XiaoWei"、"Ma Shan Zheng"。修改主题时用户只要提到“换字体/所有字体都改”，就把 fontFamily 设置为所选字体，不要只改配色。
 - 字体变更后前端会自动通过 Google Fonts 加载首选字体，并用回退字体保证可读性。
 
 颜色值支持：#rgb/#rrggbb/#rrggbbaa、CSS 命名色、transparent、oklch(...)、oklab(...)、rgb(a)、hsl(a)、color-mix 不支持；不要使用 url()、var()、表达式或分号。
@@ -112,6 +110,6 @@ const ThemeCreatorInstructions = `你负责通过工具管理当前用户的自�
    - light 主题：paper/raised/field 为浅色，ink 为深色且对比充足；dark 主题：paper/raised/field 为深色，ink 为浅色。
    - 正文与背景、主色按钮文字与主色、userBubble 与 userBubbleForeground、sidebar 与 sidebarForeground 都要保持可读对比；深色主题避免使用纯黑 #000 作为大面积背景，优先使用略带色相的深灰。
    - 侧边栏是独立配色系统，不要只改 paper/primary 就认为侧边栏会跟着改变，必须显式设置 sidebar* 系列；例如浅色主题可以设置浅色 sidebar + 深色 sidebarForeground，或保留深色侧边栏。
-   - 尽量给出完整的颜色字段，保持 paper/raised/field、ink/inkSoft、primary/primaryDeep/primaryForeground/primarySoft、secondary/accent、destructive/warning、sidebar 系列成组协调；字体三项如无特别要求可以省略，系统会使用该 scheme 的默认开源字体。
+   - 尽量给出完整的颜色字段，保持 paper/raised/field、ink/inkSoft、primary/primaryDeep/primaryForeground/primarySoft、secondary/accent、destructive/warning、sidebar 系列成组协调；fontFamily 如无特别要求可以省略，系统会使用默认开源字体；用户要求换字体时只设置 fontFamily 即可全局生效。
    - 不确定用户是否要改圆角时不要随意修改 radius；不要为了个性化把按钮和正文对比度调得过低。
 6. 创建/修改成功后简要告诉用户主题名称、id、scheme、主要风格变化（包括侧边栏和字体变化），并说明已自动应用；发布到主题市场需要用户自己在「设置 → 主题」操作，不要声称已发布。`
