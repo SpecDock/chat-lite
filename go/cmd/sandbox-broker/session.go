@@ -127,6 +127,10 @@ func (b *broker) serveSession(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// The real task admission spans ensure, execution AND independent cleanup.
+		if err := ensureMemory(); err != nil {
+			writeSessionErr(w, err)
+			return
+		}
 		if err := b.gate.acquire(r.Context()); err != nil {
 			writeSessionErr(w, err)
 			return
@@ -241,7 +245,7 @@ func (b *broker) serveSession(w http.ResponseWriter, r *http.Request) {
 func writeSessionErr(w http.ResponseWriter, err error) {
 	code := 500
 	switch {
-	case errors.Is(err, errBusy):
+	case errors.Is(err, errBusy), errors.Is(err, errLowMemory):
 		code = 503
 	case errors.Is(err, errGone):
 		code = 409
@@ -300,6 +304,9 @@ func (t *sessionTable) ensureLocked(ctx context.Context, e *engine, id string, i
 		if err := t.removeLocked(ctx, e, item); err != nil {
 			return sessionView{}, err
 		}
+	}
+	if err := ensureMemory(); err != nil {
+		return sessionView{}, err
 	}
 	t.mu.Lock()
 	if t.live >= runningCap {

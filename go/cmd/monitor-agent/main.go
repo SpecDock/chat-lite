@@ -101,6 +101,8 @@ func envOr(key, fallback string) string {
 	return fallback
 }
 
+var sandboxConcurrencyLimit = 2
+
 func round1(value float64) float64 {
 	return math.Round(value*10) / 10
 }
@@ -109,6 +111,11 @@ func main() {
 	token := strings.TrimSpace(os.Getenv("MONITOR_TOKEN"))
 	if token == "" {
 		log.Fatal("MONITOR_TOKEN 未配置")
+	}
+	if raw := strings.TrimSpace(os.Getenv("SANDBOX_RUNNING_CAP")); raw != "" {
+		if value, err := strconv.Atoi(raw); err == nil && value > 0 {
+			sandboxConcurrencyLimit = value
+		}
 	}
 	hostname, _ := os.Hostname()
 	nodeName := envOr("MONITOR_NAME", hostname)
@@ -450,7 +457,7 @@ func (d *dockerClient) get(ctx context.Context, path string, out any) error {
 }
 
 func (s *sampler) collectSandbox() SandboxStats {
-	result := SandboxStats{ConcurrencyLimit: 2}
+	result := SandboxStats{ConcurrencyLimit: sandboxConcurrencyLimit}
 	ctx, cancel := context.WithTimeout(context.Background(), 3500*time.Millisecond)
 	defer cancel()
 	var list []dockerContainer

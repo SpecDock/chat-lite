@@ -31,7 +31,6 @@ const (
 	dockerSock   = "/var/run/docker.sock"
 	apiPrefix    = "/v1.41"
 
-	runningCap    = 2
 	waitingCap    = 4
 	minFreeMemory = 400 * 1024 * 1024
 	runTimeout    = 30 * time.Second
@@ -49,6 +48,8 @@ const (
 	tmpfsOpts   = "rw,noexec,nosuid,size=268435456"
 )
 
+var runningCap = 2
+
 var (
 	jobIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,80}$`)
 	refPattern   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
@@ -61,6 +62,14 @@ var (
 func main() {
 	clusterConfig := flag.String("cluster-config", "", "path to worker mTLS listener JSON configuration")
 	flag.Parse()
+	if raw := strings.TrimSpace(os.Getenv("SANDBOX_RUNNING_CAP")); raw != "" {
+		value, err := strconv.Atoi(raw)
+		if err != nil || value < 1 || value > 8 {
+			log.Fatalf("SANDBOX_RUNNING_CAP must be an integer in 1..8")
+		}
+		runningCap = value
+	}
+	log.Printf("sandbox worker running capacity: %d", runningCap)
 	cluster, err := loadClusterListener(*clusterConfig)
 	if err != nil {
 		log.Fatalf("sandbox cluster configuration: %v", err)

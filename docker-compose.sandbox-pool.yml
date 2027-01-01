@@ -4,6 +4,8 @@ services:
     command: ["/app/sandbox-broker", "-cluster-config", "/etc/chat-lite/sandbox-worker/config.json"]
     restart: unless-stopped
     network_mode: host
+    environment:
+      - SANDBOX_RUNNING_CAP=${SANDBOX_RUNNING_CAP:-2}
     cap_add:
       - SYS_ADMIN
     volumes:
