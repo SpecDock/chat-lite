@@ -19,6 +19,16 @@ func (a *App) registerAdmin(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/admin/monitor", a.withAdmin(a.adminMonitor))
 	mux.HandleFunc("POST /api/admin/themes/{id}/unpublish", a.withAdmin(a.adminUnpublishTheme))
 	mux.HandleFunc("POST /api/admin/skills/{id}/unpublish", a.withAdmin(a.adminUnpublishSkill))
+	mux.HandleFunc("POST /api/admin/shares/gc", a.withAdmin(a.adminRunShareGC))
+}
+
+func (a *App) adminRunShareGC(w http.ResponseWriter, r *http.Request) {
+	deleted, err := RunShareGC(r.Context(), a.Pool)
+	if err != nil {
+		httpx.Error(w, 500, "分享快照回收失败")
+		return
+	}
+	httpx.WriteJSON(w, 200, map[string]any{"ok": true, "deleted": deleted})
 }
 
 func (a *App) adminUnpublishTheme(w http.ResponseWriter, r *http.Request) {

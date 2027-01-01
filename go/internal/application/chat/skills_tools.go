@@ -41,7 +41,7 @@ func executeSkillTool(ctx context.Context, pool *pgxpool.Pool, in Input, name st
 			return "无法加载该技能：技能不存在、未安装或已被停用。请以当前 <available_skills> 目录为准，不要编造技能。", nil, []Event{{Type: "think", Text: "工具调用失败：load_skill"}}
 		}
 		// 只写入转义引用，完整指令在下一轮发送前由系统展开，避免全文进入快照。
-		content := fmt.Sprintf("已加载技能「%s」，以下为其完整指令，请按该技能要求完成任务：\n\n%s", skill.Name, skillMarker(skill.ID))
+		content := fmt.Sprintf("已加载技能「%s」（v%d），以下为其完整指令，请按该技能要求完成任务：\n\n%s", skill.Name, skill.Version, skillMarker(skill.ID, skill.Version))
 		return content, nil, []Event{{Type: "think", Text: "已加载技能：" + skill.Name}}
 	case "skill_list":
 		payload, err := skills.ListForUser(ctx, pool, in.UserID)
@@ -67,7 +67,11 @@ func executeSkillTool(ctx context.Context, pool *pgxpool.Pool, in Input, name st
 			if item.Installed {
 				installed = "已安装"
 			}
-			b.WriteString(fmt.Sprintf("- id=%s | 名称=%s | %s | %s | 描述=%s\n", item.ID, item.Name, published, installed, clipText(item.Description, 160)))
+			selected := ""
+			if item.InstalledVersion > 0 {
+				selected = fmt.Sprintf(" | 已选 v%d", item.InstalledVersion)
+			}
+			b.WriteString(fmt.Sprintf("- id=%s | 名称=%s | 最新 v%d%s | %s | %s | 描述=%s\n", item.ID, item.Name, item.Version, selected, published, installed, clipText(item.Description, 160)))
 		}
 		return b.String(), nil, []Event{{Type: "think", Text: "工具完成：skill_list"}}
 	case "skill_create":
@@ -75,7 +79,7 @@ func executeSkillTool(ctx context.Context, pool *pgxpool.Pool, in Input, name st
 		if err != nil {
 			return "创建技能失败：" + err.Error(), nil, []Event{{Type: "think", Text: "创建技能失败"}}
 		}
-		return fmt.Sprintf("已创建技能「%s」（id=%s），已保存到「设置 → 技能 → 我的」并自动安装启用。用户可以在输入框的技能选择器中选择使用。", created.Name, created.ID), nil, []Event{{Type: "think", Text: "技能创建完成：" + created.Name}}
+		return fmt.Sprintf("已创建技能「%s」（id=%s，v%d），已保存到「设置 → 技能 → 我的」并自动安装启用。用户可以在输入框的技能选择器中选择使用。", created.Name, created.ID, created.Version), nil, []Event{{Type: "think", Text: "技能创建完成：" + created.Name}}
 	case "skill_update":
 		id := strings.TrimSpace(stringArg(args["id"]))
 		if id == "" {
@@ -104,7 +108,7 @@ func executeSkillTool(ctx context.Context, pool *pgxpool.Pool, in Input, name st
 		if err != nil {
 			return "修改技能失败：" + err.Error(), nil, []Event{{Type: "think", Text: "修改技能失败"}}
 		}
-		return fmt.Sprintf("已更新技能「%s」（id=%s）。", updated.Name, updated.ID), nil, []Event{{Type: "think", Text: "技能已更新：" + updated.Name}}
+		return fmt.Sprintf("已更新技能「%s」（id=%s，v%d）。已发布技能的新版本会自动公开，已安装用户仍保留原选中版本。", updated.Name, updated.ID, updated.Version), nil, []Event{{Type: "think", Text: "技能已更新：" + updated.Name}}
 	case "skill_delete":
 		id := strings.TrimSpace(stringArg(args["id"]))
 		if id == "" {

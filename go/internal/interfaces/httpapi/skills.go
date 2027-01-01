@@ -1,8 +1,10 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"chatlite/internal/application/skills"
@@ -54,7 +56,13 @@ func (a *App) listSkills(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) skillDetail(w http.ResponseWriter, r *http.Request) {
-	skill, err := skills.GetDetailForUser(r.Context(), a.Pool, authFrom(r).UserID, r.PathValue("id"))
+	version := 0
+	if raw := strings.TrimSpace(r.URL.Query().Get("version")); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 {
+			version = parsed
+		}
+	}
+	skill, err := skills.GetDetailForUser(r.Context(), a.Pool, authFrom(r).UserID, r.PathValue("id"), version)
 	if err != nil {
 		writeSkillErr(w, err)
 		return
@@ -95,11 +103,25 @@ func (a *App) deleteSkill(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) installSkill(w http.ResponseWriter, r *http.Request) {
-	if err := skills.Install(r.Context(), a.Pool, authFrom(r).UserID, r.PathValue("id")); err != nil {
+	version := 0
+	body := httpx.ReadJSON(r, 1<<20)
+	if raw, ok := body["version"]; ok {
+		switch n := raw.(type) {
+		case json.Number:
+			if parsed, err := n.Int64(); err == nil && parsed > 0 {
+				version = int(parsed)
+			}
+		case float64:
+			if n > 0 {
+				version = int(n)
+			}
+		}
+	}
+	if err := skills.Install(r.Context(), a.Pool, authFrom(r).UserID, r.PathValue("id"), version); err != nil {
 		writeSkillErr(w, err)
 		return
 	}
-	httpx.WriteJSON(w, 200, map[string]bool{"ok": true})
+	httpx.WriteJSON(w, 200, map[string]any{"ok": true, "version": version})
 }
 
 func (a *App) uninstallSkill(w http.ResponseWriter, r *http.Request) {

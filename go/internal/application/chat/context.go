@@ -953,7 +953,7 @@ func formatDropped(messages []ctxMessage) string {
 		if len(message.Skills) > 0 {
 			refs := make([]string, 0, len(message.Skills))
 			for _, ref := range message.Skills {
-				refs = append(refs, ref.Name+" ("+skillMarker(ref.ID)+")")
+				refs = append(refs, ref.Name+" ("+skillMarker(ref.ID, ref.Version)+")")
 			}
 			entry += "\n消息附带技能: " + strings.Join(refs, "、")
 		}

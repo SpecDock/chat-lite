@@ -44,6 +44,7 @@ function SkillRow({ skill, children, meta, description }: { skill: SkillDTO; chi
       <div className="skill-row__title">
         <strong>{skill.name}</strong>
         <span className={`skill-tag skill-tag--${skill.source}`}>{sourceLabel(skill)}</span>
+        {typeof skill.version === 'number' && <span className="skill-version-tag" title={skill.installed && skill.installedVersion && skill.installedVersion !== skill.version ? `最新 v${skill.version}，当前使用 v${skill.installedVersion}` : `当前版本 v${skill.version}`}>v{skill.version}{skill.installed && skill.installedVersion && skill.installedVersion !== skill.version ? ` · 用 v${skill.installedVersion}` : ''}</span>}
         {meta}
         <span className="skill-meta skill-usage" title="累计使用次数">使用 {skill.usageCount || 0} 次</span>
       </div>
@@ -234,27 +235,31 @@ function SkillPublishDialog({ candidates, onClose, onSubmit }: {
   );
 }
 
-function SkillDetailDialog({ initial, onClose }: { initial: SkillDTO; onClose: () => void }) {
+function SkillDetailDialog({ initial, onClose, onChanged }: { initial: SkillDTO; onClose: () => void; onChanged?: () => void | Promise<void> }) {
   const [skill, setSkill] = useState<SkillDTO>(initial);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState('');
+  const [actionNotice, setActionNotice] = useState('');
   const titleId = 'skill-detail-title';
 
-  useEffect(() => {
-    let alive = true;
+  const load = useCallback(async (version?: number) => {
     setLoading(true);
-    api.skillDetail(initial.id).then(result => {
-      if (!alive) return;
-      setSkill({ ...initial, ...result.skill });
+    try {
+      const result = await api.skillDetail(initial.id, version);
+      setSkill(current => ({ ...current, ...result.skill }));
       setError('');
-    }).catch(cause => {
-      if (!alive) return;
+    } catch (cause) {
       setError(cause instanceof Error ? cause.message : '技能详情读取失败');
-    }).finally(() => {
-      if (alive) setLoading(false);
-    });
-    return () => { alive = false; };
-  }, [initial.id]);
+    } finally {
+      setLoading(false);
+    }
+  }, [initial]);
+
+  useEffect(() => {
+    void load(undefined);
+  }, [load]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -268,12 +273,33 @@ function SkillDetailDialog({ initial, onClose }: { initial: SkillDTO; onClose: (
     return () => document.removeEventListener('keydown', onKeyDown, true);
   }, [onClose]);
 
+  const viewedVersion = skill.viewedVersion || skill.version || 1;
+  const installedVersion = skill.installedVersion || 0;
+  const versions = skill.versions || [];
+  const canUseViewed = !skill.installed || installedVersion !== viewedVersion;
+  const useViewedVersion = async () => {
+    if (busy || !canUseViewed) return;
+    setBusy(true);
+    setActionError('');
+    setActionNotice('');
+    try {
+      await api.installSkill(initial.id, viewedVersion);
+      await load(viewedVersion);
+      await onChanged?.();
+      setActionNotice(skill.installed ? `已切换到 v${viewedVersion}` : `已安装 v${viewedVersion}`);
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : '切换版本失败');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const instructions = skill.instructions || '';
   return createPortal(
     <div className="skill-modal-backdrop" role="presentation" onPointerDown={event => { if (event.target === event.currentTarget) onClose(); }}>
       <div className="skill-modal skill-modal--detail" role="dialog" aria-modal="true" aria-labelledby={titleId} onPointerDown={event => event.stopPropagation()}>
         <header className="skill-modal__head">
-          <h2 id={titleId}>{skill.name}</h2>
+          <h2 id={titleId}>{skill.name}{skill.viewedVersion ? <span className="skill-detail__version">v{skill.viewedVersion}</span> : null}</h2>
           <button type="button" className="skill-modal__close" onClick={onClose} aria-label="关闭"><X size={18} /></button>
         </header>
         <div className="skill-modal__body skill-detail">
@@ -285,13 +311,41 @@ function SkillDetailDialog({ initial, onClose }: { initial: SkillDTO; onClose: (
             {skill.published && <span className="skill-tag">已发布到市场</span>}
           </div>
           {error && <p className="skill-form-error" role="alert">{error}</p>}
+          {versions.length > 0 && <section className="skill-detail__section">
+            <h3>版本</h3>
+            <div className="skill-version-list" role="listbox" aria-label="技能版本">
+              {versions.map(item => <button
+                key={item.version}
+                type="button"
+                role="option"
+                aria-selected={viewedVersion === item.version}
+                className={`skill-version-pill${viewedVersion === item.version ? ' is-active' : ''}`}
+                disabled={loading || busy}
+                onClick={() => { if (viewedVersion !== item.version) { setActionError(''); setActionNotice(''); void load(item.version); } }}
+              >
+                v{item.version}
+                {item.current ? ' · 最新' : ''}
+                {installedVersion === item.version ? ' · 使用中' : ''}
+                {!item.public ? ' · 草稿' : ''}
+              </button>)}
+            </div>
+            <p className="skill-version-hint">每次编辑会自动生成新版本；已发布技能的新版本会自动公开，你的已选版本不会被别人修改。</p>
+            {canUseViewed && <div className="skill-version-action">
+              <button type="button" className="skill-btn skill-btn--sm skill-btn--primary" disabled={loading || busy} onClick={() => { void useViewedVersion(); }}>
+                {busy ? <Loader2 size={13} className="skill-spin" aria-hidden="true" /> : null}
+                {skill.installed ? `切换使用 v${viewedVersion}` : `安装 v${viewedVersion}`}
+              </button>
+            </div>}
+            {actionNotice && <p className="skill-version-notice" role="status">{actionNotice}</p>}
+            {actionError && <p className="skill-form-error" role="alert">{actionError}</p>}
+          </section>}
           <section className="skill-detail__section">
             <h3>描述</h3>
             <p>{skill.description || '暂无描述'}</p>
           </section>
           <section className="skill-detail__section">
             <h3>指令</h3>
-            {loading && !instructions
+            {loading
               ? <p className="skill-detail__loading"><Loader2 size={14} className="skill-spin" aria-hidden="true" /> 正在读取技能详情…</p>
               : <pre className="skill-detail__instructions">{instructions || '该技能暂无指令内容。'}</pre>}
           </section>
@@ -299,10 +353,11 @@ function SkillDetailDialog({ initial, onClose }: { initial: SkillDTO; onClose: (
             <h3>信息</h3>
             <dl className="skill-detail__meta">
               <div><dt>技能标识</dt><dd><code>{skill.id}</code></dd></div>
+              {typeof skill.version === 'number' && <div><dt>版本</dt><dd>最新 v{skill.version} · 正在查看 v{viewedVersion}{installedVersion > 0 ? ` · 使用 v${installedVersion}` : ''}</dd></div>}
               {skill.githubRepo && <div><dt>GitHub 仓库</dt><dd>{skill.githubRepo}{skill.githubStars ? ` · ★ ${skill.githubStars}` : ''}</dd></div>}
               {skill.source === 'user' && <div><dt>贡献者</dt><dd>{skill.authorName || '匿名'}</dd></div>}
               <div><dt>使用次数</dt><dd>{skill.usageCount || 0} 次</dd></div>
-              {skill.updatedAt && <div><dt>最近更新</dt><dd>{formatSkillTime(skill.updatedAt)}</dd></div>}
+              {skill.updatedAt && <div><dt>当前版本时间</dt><dd>{formatSkillTime(skill.updatedAt)}</dd></div>}
             </dl>
           </section>
         </div>
@@ -539,6 +594,6 @@ export default function SkillsPanel({ isAdmin = false }: { isAdmin?: boolean }) 
       await refresh(true);
       setNotice('已发布到技能市场');
     }} />}
-    {detailSkill && <SkillDetailDialog initial={detailSkill} onClose={() => setDetailSkill(null)} />}
+    {detailSkill && <SkillDetailDialog initial={detailSkill} onClose={() => setDetailSkill(null)} onChanged={() => refresh(true)} />}
   </div>;
 }

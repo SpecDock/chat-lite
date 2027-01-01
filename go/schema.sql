@@ -147,6 +147,26 @@ CREATE TABLE IF NOT EXISTS user_skills (
 );
 CREATE INDEX IF NOT EXISTS idx_user_skills_skill ON user_skills(skill_id);
 
+-- 技能版本快照：内容以版本表为准，实体表保留最新一份用于检索；版本号由服务端在事务里自增。
+ALTER TABLE skills ADD COLUMN IF NOT EXISTS current_version INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE user_skills ADD COLUMN IF NOT EXISTS version INTEGER NOT NULL DEFAULT 1;
+CREATE TABLE IF NOT EXISTS skill_versions (
+  skill_id TEXT NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
+  version INTEGER NOT NULL CHECK (version > 0),
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  instructions TEXT NOT NULL DEFAULT '',
+  published_at TEXT,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (skill_id, version)
+);
+INSERT INTO skill_versions (skill_id, version, name, description, instructions, published_at, created_at)
+SELECT id, COALESCE(NULLIF(current_version, 0), 1), name, description, instructions,
+       CASE WHEN source = 'user' AND published THEN published_at ELSE NULL END,
+       created_at
+FROM skills
+ON CONFLICT (skill_id, version) DO NOTHING;
+
 -- Private application records; this database is never mounted into a worker.
 CREATE TABLE IF NOT EXISTS execution_records (
   id TEXT PRIMARY KEY,
@@ -196,6 +216,7 @@ CREATE TABLE IF NOT EXISTS attachments (
 ALTER TABLE attachments ADD COLUMN IF NOT EXISTS pdf_status TEXT;
 ALTER TABLE attachments ADD COLUMN IF NOT EXISTS pdf_chars INTEGER;
 ALTER TABLE attachments ADD COLUMN IF NOT EXISTS pdf_inline TEXT;
+ALTER TABLE attachments ADD COLUMN IF NOT EXISTS ref_count INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS idx_attachments_user ON attachments(user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_attachments_message ON attachments(message_id) WHERE message_id IS NOT NULL;
 
@@ -343,3 +364,42 @@ CREATE TABLE IF NOT EXISTS user_theme_state (
   active_theme_id TEXT,
   updated_at TEXT NOT NULL
 );
+
+-- 主题版本快照：全量保存每个版本，发布相关版本带 published_at；草稿版本该字段为空。
+ALTER TABLE themes ADD COLUMN IF NOT EXISTS current_version INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE user_themes ADD COLUMN IF NOT EXISTS version INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE user_theme_state ADD COLUMN IF NOT EXISTS active_version INTEGER NOT NULL DEFAULT 1;
+CREATE TABLE IF NOT EXISTS theme_versions (
+  theme_id TEXT NOT NULL REFERENCES themes(id) ON DELETE CASCADE,
+  version INTEGER NOT NULL CHECK (version > 0),
+  name TEXT NOT NULL,
+  scheme TEXT NOT NULL CHECK (scheme IN ('light', 'dark')),
+  tokens JSONB NOT NULL DEFAULT '{}'::jsonb,
+  published_at TEXT,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (theme_id, version)
+);
+INSERT INTO theme_versions (theme_id, version, name, scheme, tokens, published_at, created_at)
+SELECT id, COALESCE(NULLIF(current_version, 0), 1), name, scheme, tokens,
+       CASE WHEN source = 'user' AND published THEN published_at ELSE NULL END,
+       created_at
+FROM themes
+ON CONFLICT (theme_id, version) DO NOTHING;
+
+-- 分享快照：冻结分享时的消息与附件引用；原会话删除后通过 source_deleted_at 纳入回收。
+CREATE TABLE IF NOT EXISTS conversation_shares (
+  id TEXT PRIMARY KEY,
+  token TEXT NOT NULL UNIQUE,
+  conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL,
+  owner_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL DEFAULT '',
+  snapshot JSONB NOT NULL DEFAULT '{}'::jsonb,
+  shared_at TEXT NOT NULL,
+  last_accessed_at TEXT,
+  source_deleted_at TEXT,
+  access_count BIGINT NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_conversation_shares_conversation
+  ON conversation_shares(conversation_id) WHERE conversation_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_conversation_shares_source_deleted
+  ON conversation_shares(source_deleted_at) WHERE source_deleted_at IS NOT NULL;

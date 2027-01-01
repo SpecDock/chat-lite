@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"chatlite/internal/application/themes"
@@ -14,6 +15,7 @@ import (
 func (a *App) registerThemes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/themes", a.withAuth(a.listThemes))
 	mux.HandleFunc("GET /api/themes/active", a.withAuth(a.activeTheme))
+	mux.HandleFunc("GET /api/themes/{id}", a.withAuth(a.themeDetail))
 	mux.HandleFunc("POST /api/themes", a.withAuth(a.createTheme))
 	mux.HandleFunc("POST /api/themes/import", a.withAuth(a.importTheme))
 	mux.HandleFunc("PUT /api/themes/{id}", a.withAuth(a.updateTheme))
@@ -184,12 +186,44 @@ func (a *App) deleteTheme(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, 200, map[string]bool{"ok": true})
 }
 
-func (a *App) applyTheme(w http.ResponseWriter, r *http.Request) {
-	if err := themes.ApplyTheme(r.Context(), a.Pool, authFrom(r).UserID, r.PathValue("id")); err != nil {
+func (a *App) themeDetail(w http.ResponseWriter, r *http.Request) {
+	version := 0
+	if raw := strings.TrimSpace(r.URL.Query().Get("version")); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 {
+			version = parsed
+		}
+	}
+	item, versions, err := themes.GetThemeDetail(r.Context(), a.Pool, authFrom(r).UserID, r.PathValue("id"), version)
+	if err != nil {
 		writeThemeErr(w, err)
 		return
 	}
-	httpx.WriteJSON(w, 200, map[string]bool{"ok": true})
+	item.Versions = versions
+	httpx.WriteJSON(w, 200, map[string]any{"theme": item, "versions": versions})
+}
+
+func (a *App) applyTheme(w http.ResponseWriter, r *http.Request) {
+	version := 0
+	if r.Body != nil {
+		body := httpx.ReadJSON(r, 1<<20)
+		if raw, ok := body["version"]; ok {
+			switch n := raw.(type) {
+			case json.Number:
+				if parsed, err := n.Int64(); err == nil && parsed > 0 {
+					version = int(parsed)
+				}
+			case float64:
+				if n > 0 {
+					version = int(n)
+				}
+			}
+		}
+	}
+	if err := themes.ApplyTheme(r.Context(), a.Pool, authFrom(r).UserID, r.PathValue("id"), version); err != nil {
+		writeThemeErr(w, err)
+		return
+	}
+	httpx.WriteJSON(w, 200, map[string]any{"ok": true, "version": version})
 }
 
 func (a *App) removeAppliedTheme(w http.ResponseWriter, r *http.Request) {

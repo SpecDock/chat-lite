@@ -36,9 +36,16 @@ export interface ExecutionCardDTO {
   showStderr: boolean;
   sourceSnapshots?: { path: string; content: string }[];
 }
-export interface MessageSkillRef { id: string; name: string }
+export interface MessageSkillRef { id: string; name: string; version?: number }
 export interface MessageDTO { id: string; conversation_id: string; role: Role; content: string; status: MessageStatus; created_at: string; attachments?: AttachmentDTO[]; executionCards?: ExecutionCardDTO[]; skills?: MessageSkillRef[] }
 export type SkillSource = 'builtin' | 'github' | 'user';
+export interface SkillVersionDTO {
+  version: number;
+  createdAt: string;
+  publishedAt?: string;
+  public: boolean;
+  current: boolean;
+}
 export interface SkillDTO {
   id: string;
   name: string;
@@ -57,6 +64,10 @@ export interface SkillDTO {
   updatedAt: string;
   installedAt?: string;
   usageCount?: number;
+  version?: number;
+  installedVersion?: number;
+  viewedVersion?: number;
+  versions?: SkillVersionDTO[];
 }
 export interface SkillPayload {
   marketGithub: SkillDTO[];
@@ -107,6 +118,13 @@ export interface UsageDTO {
 }
 
 export type ThemeScheme = 'light' | 'dark';
+export interface ThemeVersionDTO {
+  version: number;
+  createdAt: string;
+  publishedAt?: string;
+  public: boolean;
+  current: boolean;
+}
 export interface ThemeDTO {
   id: string;
   name: string;
@@ -121,12 +139,17 @@ export interface ThemeDTO {
   authorName: string;
   createdAt: string;
   updatedAt: string;
+  version?: number;
+  installedVersion?: number;
+  viewedVersion?: number;
+  versions?: ThemeVersionDTO[];
 }
 export interface ThemePayload {
   myThemes: ThemeDTO[];
   market: ThemeDTO[];
   activeThemeId: string;
   activeTheme: ThemeDTO;
+  activeVersion?: number;
 }
 
 export interface MonitorCPU { usagePercent: number; cores: number; load1: number }

@@ -106,7 +106,7 @@ export default function ShareConversationDialog({ conversation, onClose }: Props
         <div className="share-dialog__body">
           <p className="share-dialog__title" title={conversation.title}>{conversation.title}</p>
           {loading ? <p className="share-dialog__loading"><Loader2 size={15} className="share-spin" aria-hidden="true" />正在读取分享状态…</p> : state?.shared ? <>
-            <p className="share-dialog__desc">任何获得链接的人都可以只读查看此对话中的消息、图片和附件，无法继续发送消息，也看不到你的其他会话。</p>
+            <p className="share-dialog__desc">链接内容会冻结为当前对话的快照，后续新消息不会出现在分享页；任何获得链接的人都可以只读查看消息、图片和附件，无法继续发送消息，也看不到你的其他会话。</p>
             <div className="share-dialog__link">
               <input ref={inputRef} type="text" readOnly value={url} aria-label="分享链接" onFocus={event => event.currentTarget.select()} />
               <button type="button" className={copied ? 'share-dialog__copy is-copied' : 'share-dialog__copy'} onClick={() => { void copyLink(); }}>
@@ -123,7 +123,7 @@ export default function ShareConversationDialog({ conversation, onClose }: Props
               <button type="button" className="share-dialog__enable" onClick={onClose}>完成</button>
             </div>
           </> : <>
-            <p className="share-dialog__desc">开启后，任何获得链接的人都可以只读查看此对话中的消息、图片和附件，无法继续发送消息，也看不到你的其他会话。</p>
+            <p className="share-dialog__desc">开启后，链接内容会冻结为当前对话的快照，后续新消息不会出现在分享页；任何获得链接的人都可以只读查看消息、图片和附件，无法继续发送消息，也看不到你的其他会话。</p>
             <div className="share-dialog__actions">
               <button type="button" className="share-dialog__enable" disabled={busy} onClick={() => { void enable(); }}>
                 {busy ? <Loader2 size={15} className="share-spin" aria-hidden="true" /> : <Share2 size={15} aria-hidden="true" />}

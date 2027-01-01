@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -12,11 +13,14 @@ import (
 )
 
 var (
-	skillRefRE   = regexp.MustCompile(`<skill-ref id="([A-Za-z0-9_-]{1,80})"\s*/>`)
-	skillBlockRE = regexp.MustCompile(`(?s)<skill id="([A-Za-z0-9_-]{1,80})"[^>]*>.*?</skill>`)
+	skillRefRE   = regexp.MustCompile(`<skill-ref id="([A-Za-z0-9_-]{1,80})"(?:\s+version="(\d+)")?\s*/>`)
+	skillBlockRE = regexp.MustCompile(`(?s)<skill id="([A-Za-z0-9_-]{1,80})"(?:\s+version="(\d+)")?[^>]*>.*?</skill>`)
 )
 
-func skillMarker(id string) string {
+func skillMarker(id string, version int) string {
+	if version > 0 {
+		return `<skill-ref id="` + id + `" version="` + strconv.Itoa(version) + `"/>`
+	}
 	return `<skill-ref id="` + id + `"/>`
 }
 
@@ -35,7 +39,7 @@ func appendSkillMarkers(text string, refs []skills.Ref) string {
 		if b.Len() > 0 {
 			b.WriteString("\n\n")
 		}
-		b.WriteString(skillMarker(ref.ID))
+		b.WriteString(skillMarker(ref.ID, ref.Version))
 	}
 	return b.String()
 }
@@ -54,11 +58,19 @@ func renderSkillBlock(s skills.Skill) string {
 	if body == "" {
 		body = "（该技能没有填写指令，仅有描述：" + strings.TrimSpace(s.Description) + "）"
 	}
-	return `<skill id="` + s.ID + `" name="` + escapeAttr(s.Name) + `">` + "\n" + escapeSkillText(body) + "\n</skill>"
+	versionAttr := ""
+	if s.Version > 0 {
+		versionAttr = ` version="` + strconv.Itoa(s.Version) + `"`
+	}
+	return `<skill id="` + s.ID + `"` + versionAttr + ` name="` + escapeAttr(s.Name) + `">` + "\n" + escapeSkillText(body) + "\n</skill>"
 }
 
-func missingSkillBlock(id string) string {
-	return `<skill id="` + id + `" name="" unavailable="true">该技能不存在或已被销毁，无法加载其指令。</skill>`
+func missingSkillBlock(id string, version int) string {
+	versionAttr := ""
+	if version > 0 {
+		versionAttr = ` version="` + strconv.Itoa(version) + `"`
+	}
+	return `<skill id="` + id + `"` + versionAttr + ` name="" unavailable="true">该技能不存在、版本不存在或已被销毁，无法加载其指令。</skill>`
 }
 
 func transformContent(content any, fn func(string) string) any {
@@ -112,11 +124,15 @@ func contentText(content any) string {
 	}
 }
 
-// expandSkillRefs 把存储用的 <skill-ref id="..."/> 展开为带全文的 <skill> 块。
+// expandSkillRefs 把存储用的 <skill-ref id="..." version="..."/> 展开为对应版本的 <skill> 块。
 // 只作用于发送给模型的副本，不会写回快照。
 func expandSkillRefs(ctx context.Context, pool *pgxpool.Pool, messages []any) ([]any, error) {
-	seen := map[string]bool{}
-	var ids []string
+	type refKey struct {
+		id      string
+		version int
+	}
+	seen := map[refKey]bool{}
+	var keys []refKey
 	for _, raw := range messages {
 		msg, ok := raw.(map[string]any)
 		if !ok {
@@ -128,18 +144,29 @@ func expandSkillRefs(ctx context.Context, pool *pgxpool.Pool, messages []any) ([
 		}
 		for _, match := range skillRefRE.FindAllStringSubmatch(text, -1) {
 			id := match[1]
-			if !seen[id] {
-				seen[id] = true
-				ids = append(ids, id)
+			version := 0
+			if len(match) > 2 && match[2] != "" {
+				version, _ = strconv.Atoi(match[2])
+			}
+			key := refKey{id: id, version: version}
+			if !seen[key] {
+				seen[key] = true
+				keys = append(keys, key)
 			}
 		}
 	}
-	if len(ids) == 0 {
+	if len(keys) == 0 {
 		return messages, nil
 	}
-	loaded, err := skills.GetMany(ctx, pool, ids)
-	if err != nil {
-		return nil, err
+	loaded := make(map[refKey]skills.Skill, len(keys))
+	missing := map[refKey]bool{}
+	for _, key := range keys {
+		skill, err := skills.GetVersion(ctx, pool, key.id, key.version)
+		if err != nil {
+			missing[key] = true
+			continue
+		}
+		loaded[key] = skill
 	}
 	out := make([]any, len(messages))
 	for i, raw := range messages {
@@ -160,10 +187,23 @@ func expandSkillRefs(ctx context.Context, pool *pgxpool.Pool, messages []any) ([
 				if len(sub) < 2 {
 					return match
 				}
-				if s, ok := loaded[sub[1]]; ok {
+				version := 0
+				if len(sub) > 2 && sub[2] != "" {
+					version, _ = strconv.Atoi(sub[2])
+				}
+				key := refKey{id: sub[1], version: version}
+				if s, ok := loaded[key]; ok {
 					return renderSkillBlock(s)
 				}
-				return missingSkillBlock(sub[1])
+				if missing[key] {
+					return missingSkillBlock(sub[1], version)
+				}
+				if version == 0 {
+					if s, ok := loaded[refKey{id: sub[1], version: 0}]; ok {
+						return renderSkillBlock(s)
+					}
+				}
+				return missingSkillBlock(sub[1], version)
 			})
 		})
 		out[i] = cloned
@@ -171,7 +211,7 @@ func expandSkillRefs(ctx context.Context, pool *pgxpool.Pool, messages []any) ([
 	return out, nil
 }
 
-// collapseSkillBlocks 把展开后的 <skill> 块折叠回 marker，保证快照里只保留转义 id。
+// collapseSkillBlocks 把展开后的 <skill> 块折叠回 marker，保证快照里只保留转义 id 与版本号。
 func collapseSkillBlocks(messages []any) []any {
 	out := make([]any, len(messages))
 	for i, raw := range messages {
@@ -192,7 +232,17 @@ func collapseSkillBlocks(messages []any) []any {
 		}
 		cloned := cloneMessage(msg)
 		cloned["content"] = transformContent(msg["content"], func(value string) string {
-			return skillBlockRE.ReplaceAllString(value, `<skill-ref id="$1"/>`)
+			return skillBlockRE.ReplaceAllStringFunc(value, func(match string) string {
+				sub := skillBlockRE.FindStringSubmatch(match)
+				if len(sub) < 2 {
+					return match
+				}
+				version := 0
+				if len(sub) > 2 && sub[2] != "" {
+					version, _ = strconv.Atoi(sub[2])
+				}
+				return skillMarker(sub[1], version)
+			})
 		})
 		out[i] = cloned
 	}

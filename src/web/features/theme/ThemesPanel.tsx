@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  Check, Copy, Download, FileJson, Loader2, MoreHorizontal, Pencil, Plus, Sparkles, Trash2, Undo2, Upload, X,
+  Check, Copy, Download, FileJson, History, Loader2, MoreHorizontal, Pencil, Plus, Sparkles, Trash2, Undo2, Upload, X,
 } from 'lucide-react';
 import { api } from '../../shared/api/client';
-import type { ThemeDTO, ThemePayload } from '../../shared/types';
+import type { ThemeDTO, ThemePayload, ThemeVersionDTO } from '../../shared/types';
 import { startBlobDownload } from '../../shared/download';
 import { THEME_TOKEN_KEYS, applyThemeToDocument } from './themeRuntime';
 import './themes.css';
@@ -345,6 +345,109 @@ function ThemePublishDialog({ candidates, onClose, onDone }: { candidates: Theme
   );
 }
 
+function ThemeDetailDialog({ initial, onClose, onChanged }: {
+  initial: ThemeDTO;
+  onClose: () => void;
+  onChanged: (payload: ThemePayload | null, message?: string) => void;
+}) {
+  const [theme, setTheme] = useState<ThemeDTO>(initial);
+  const [versions, setVersions] = useState<ThemeVersionDTO[]>(initial.versions || []);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const titleId = 'theme-detail-title';
+
+  const load = useCallback(async (version?: number) => {
+    setLoading(true);
+    try {
+      const result = await api.themeDetail(initial.id, version);
+      setTheme(result.theme);
+      setVersions(result.versions || result.theme.versions || []);
+      setError('');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '主题版本读取失败');
+    } finally {
+      setLoading(false);
+    }
+  }, [initial.id]);
+
+  useEffect(() => { void load(undefined); }, [load]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !busy) {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => document.removeEventListener('keydown', onKeyDown, true);
+  }, [busy, onClose]);
+
+  const viewedVersion = theme.viewedVersion || theme.version || 1;
+  const installedVersion = theme.installedVersion || 0;
+  const isCurrent = Boolean(theme.active && (installedVersion || viewedVersion) === viewedVersion);
+  const applyVersion = async () => {
+    if (busy || isCurrent) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api.applyTheme(initial.id, viewedVersion);
+      const payload = await api.themes();
+      onChanged(payload, `已使用「${initial.name}」v${viewedVersion}`);
+      await load(viewedVersion);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '应用版本失败');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return createPortal(
+    <div className="theme-modal-backdrop" role="presentation" onPointerDown={event => { if (event.target === event.currentTarget && !busy) onClose(); }}>
+      <div className="theme-modal theme-modal--detail" role="dialog" aria-modal="true" aria-labelledby={titleId} onPointerDown={event => event.stopPropagation()}>
+        <header className="theme-modal__head">
+          <h2 id={titleId}>主题版本 · {theme.name}</h2>
+          <button type="button" className="theme-modal__close" onClick={onClose} disabled={busy} aria-label="关闭"><X size={18} /></button>
+        </header>
+        <div className="theme-modal__body theme-detail">
+          <ThemePreviewMock theme={theme} />
+          <div className="theme-detail__tags">
+            <span className={`theme-tag theme-tag--${theme.scheme}`}>{theme.scheme === 'dark' ? '深色' : '浅色'}</span>
+            <span className="theme-tag">v{viewedVersion}{viewedVersion === (theme.version || 1) ? ' · 最新' : ''}</span>
+            {isCurrent && <span className="theme-tag theme-tag--active">使用中</span>}
+            {installedVersion > 0 && installedVersion !== viewedVersion && <span className="theme-tag">当前选用 v{installedVersion}</span>}
+          </div>
+          {versions.length > 0 && <div className="theme-version-list" role="listbox" aria-label="主题版本">
+            {versions.map(item => <button
+              key={item.version}
+              type="button"
+              role="option"
+              aria-selected={viewedVersion === item.version}
+              className={`theme-version-pill${viewedVersion === item.version ? ' is-active' : ''}`}
+              disabled={loading || busy}
+              onClick={() => { if (viewedVersion !== item.version) void load(item.version); }}
+            >
+              v{item.version}{item.current ? ' · 最新' : ''}{installedVersion === item.version ? ' · 选用中' : ''}{!item.public ? ' · 草稿' : ''}
+            </button>)}
+          </div>}
+          <p className="theme-detail__hint">每次编辑会自动生成新版本并由服务端递增版本号；已发布主题的新版本会自动公开，但不会改变其他用户已选用的版本。</p>
+          {error && <p className="theme-form-error" role="alert">{error}</p>}
+        </div>
+        <footer className="theme-modal__foot">
+          <button type="button" className="theme-btn" onClick={onClose} disabled={busy}>关闭</button>
+          <button type="button" className="theme-btn theme-btn--primary" disabled={busy || loading || isCurrent} onClick={() => { void applyVersion(); }}>
+            {busy ? <Loader2 size={14} className="theme-spin" aria-hidden="true" /> : null}
+            {isCurrent ? '正在使用' : theme.applied ? `切换使用 v${viewedVersion}` : `安装 v${viewedVersion}`}
+          </button>
+        </footer>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 function ThemeDeleteDialog({ theme, onClose, onDone }: { theme: ThemeDTO; onClose: () => void; onDone: (payload: ThemePayload) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -408,6 +511,7 @@ export default function ThemesPanel({ isAdmin = false }: { isAdmin?: boolean }) 
   const [renameTheme, setRenameTheme] = useState<ThemeDTO | null>(null);
   const [publishOpen, setPublishOpen] = useState(false);
   const [deleteTheme, setDeleteTheme] = useState<ThemeDTO | null>(null);
+  const [detailTheme, setDetailTheme] = useState<ThemeDTO | null>(null);
   const noticeTimer = useRef<number | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -544,7 +648,13 @@ export default function ThemesPanel({ isAdmin = false }: { isAdmin?: boolean }) 
     <footer className="theme-card__foot">
       <div className="theme-card__meta">
         <strong title={theme.name}>{theme.name}</strong>
-        <span className="theme-card__sub"><SourceTag theme={theme} />{theme.published && <span className="theme-published">已发布</span>}</span>
+        <span className="theme-card__sub">
+          <SourceTag theme={theme} />
+          {theme.published && <span className="theme-published">已发布</span>}
+          <button type="button" className="theme-version-link" title="查看版本历史并切换" onClick={event => { event.stopPropagation(); setDetailTheme(theme); }}>
+            v{theme.version || 1}{theme.installedVersion && theme.installedVersion !== (theme.version || 1) ? ` · 用 v${theme.installedVersion}` : ''}
+          </button>
+        </span>
       </div>
       <div className="theme-card__right">
         {theme.active && <span className="theme-active-flag">使用中</span>}
@@ -567,7 +677,12 @@ export default function ThemesPanel({ isAdmin = false }: { isAdmin?: boolean }) 
     <footer className="theme-card__foot">
       <div className="theme-card__meta">
         <strong title={theme.name}>{theme.name}</strong>
-        <span className="theme-card__sub">贡献者：{theme.authorName || '匿名'}{theme.owned ? ' · 我的' : ''}</span>
+        <span className="theme-card__sub">
+          贡献者：{theme.authorName || '匿名'}{theme.owned ? ' · 我的' : ''}
+          <button type="button" className="theme-version-link" title="查看版本历史并切换" onClick={() => setDetailTheme(theme)}>
+            v{theme.version || 1}{theme.installedVersion && theme.installedVersion !== (theme.version || 1) ? ` · 用 v${theme.installedVersion}` : ''}
+          </button>
+        </span>
       </div>
       <div className="theme-card__right">
         {isAdmin && !theme.owned && <button
@@ -655,6 +770,7 @@ export default function ThemesPanel({ isAdmin = false }: { isAdmin?: boolean }) 
       <div ref={menuRef} className="theme-menu" role="menu" style={{ left: menu.left, top: menu.top }}>
         {menuIsOwned && <button type="button" role="menuitem" onClick={() => startAi('edit', menuTheme)}><Sparkles size={15} aria-hidden="true" />用 AI 编辑</button>}
         {menuIsOwned && <button type="button" role="menuitem" onClick={() => { setMenu(null); setRenameTheme(menuTheme); }}><Pencil size={15} aria-hidden="true" />重命名</button>}
+        <button type="button" role="menuitem" onClick={() => { setMenu(null); setDetailTheme(menuTheme); }}><History size={15} aria-hidden="true" />版本与切换</button>
         <button type="button" role="menuitem" onClick={() => { void copyJSON(menuTheme); }}><Copy size={15} aria-hidden="true" />复制 JSON</button>
         <button type="button" role="menuitem" onClick={() => exportJSON(menuTheme)}><Download size={15} aria-hidden="true" />导出 JSON</button>
         {menuIsOwned && menuTheme.published && <button type="button" role="menuitem" onClick={() => { void unpublish(menuTheme); }}><Undo2 size={15} aria-hidden="true" />撤回发布</button>}
@@ -675,6 +791,9 @@ export default function ThemesPanel({ isAdmin = false }: { isAdmin?: boolean }) 
     {publishOpen && <ThemePublishDialog candidates={unpublished} onClose={() => setPublishOpen(false)} onDone={payload => {
       setPublishOpen(false);
       acceptPayload(payload, '已发布到主题市场');
+    }} />}
+    {detailTheme && <ThemeDetailDialog key={detailTheme.id} initial={detailTheme} onClose={() => setDetailTheme(null)} onChanged={(payload, message) => {
+      if (payload) acceptPayload(payload, message);
     }} />}
     {deleteTheme && <ThemeDeleteDialog theme={deleteTheme} onClose={() => setDeleteTheme(null)} onDone={payload => {
       const name = deleteTheme.name;

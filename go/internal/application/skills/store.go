@@ -50,34 +50,50 @@ type Skill struct {
 	SortOrder     int
 	CreatedAt     string
 	UpdatedAt     string
+	Version       int
+	PublishedAtV  string
 }
 
 // Ref 是保存在消息/上下文里的技能引用（只有转义后的 id 与展示用名称）。
 type Ref struct {
-	ID   string `json:"id"`
-	Name string `json:"name,omitempty"`
+	ID      string `json:"id"`
+	Name    string `json:"name,omitempty"`
+	Version int    `json:"version,omitempty"`
+}
+
+// VersionInfo 是技能版本列表中的一项。
+type VersionInfo struct {
+	Version     int    `json:"version"`
+	CreatedAt   string `json:"createdAt"`
+	PublishedAt string `json:"publishedAt,omitempty"`
+	Public      bool   `json:"public"`
+	Current     bool   `json:"current"`
 }
 
 // Item 是返回给前端的合并视图。
 type Item struct {
-	ID            string `json:"id"`
-	Name          string `json:"name"`
-	Description   string `json:"description"`
-	Instructions  string `json:"instructions,omitempty"`
-	Source        string `json:"source"`
-	Builtin       bool   `json:"builtin"`
-	Owned         bool   `json:"owned"`
-	Installed     bool   `json:"installed"`
-	Enabled       bool   `json:"enabled"`
-	Published     bool   `json:"published"`
-	MarketVisible bool   `json:"marketVisible,omitempty"`
-	AuthorName    string `json:"authorName"`
-	GitHubRepo    string `json:"githubRepo,omitempty"`
-	GitHubStars   int    `json:"githubStars,omitempty"`
-	CreatedAt     string `json:"createdAt"`
-	UpdatedAt     string `json:"updatedAt"`
-	InstalledAt   string `json:"installedAt,omitempty"`
-	UsageCount    int64  `json:"usageCount"`
+	ID               string        `json:"id"`
+	Name             string        `json:"name"`
+	Description      string        `json:"description"`
+	Instructions     string        `json:"instructions,omitempty"`
+	Source           string        `json:"source"`
+	Builtin          bool          `json:"builtin"`
+	Owned            bool          `json:"owned"`
+	Installed        bool          `json:"installed"`
+	Enabled          bool          `json:"enabled"`
+	Published        bool          `json:"published"`
+	MarketVisible    bool          `json:"marketVisible,omitempty"`
+	AuthorName       string        `json:"authorName"`
+	GitHubRepo       string        `json:"githubRepo,omitempty"`
+	GitHubStars      int           `json:"githubStars,omitempty"`
+	CreatedAt        string        `json:"createdAt"`
+	UpdatedAt        string        `json:"updatedAt"`
+	InstalledAt      string        `json:"installedAt,omitempty"`
+	UsageCount       int64         `json:"usageCount"`
+	Version          int           `json:"version"`
+	InstalledVersion int           `json:"installedVersion,omitempty"`
+	ViewedVersion    int           `json:"viewedVersion,omitempty"`
+	Versions         []VersionInfo `json:"versions,omitempty"`
 }
 
 type Payload struct {
@@ -131,9 +147,16 @@ func EnsureBuiltinCreator(ctx context.Context, pool *pgxpool.Pool) error {
 	}
 	for _, item := range builtins {
 		if _, err := pool.Exec(ctx, `
-			INSERT INTO skills (id,name,description,instructions,source,owner_user_id,author_name,published,market_visible,created_at,updated_at)
-			VALUES ($1,$2,$3,$4,'builtin',NULL,'',FALSE,FALSE,$5,$5)
-			ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, description=EXCLUDED.description, instructions=EXCLUDED.instructions, source='builtin', updated_at=EXCLUDED.updated_at`,
+			INSERT INTO skills (id,name,description,instructions,source,owner_user_id,author_name,published,market_visible,current_version,created_at,updated_at)
+			VALUES ($1,$2,$3,$4,'builtin',NULL,'',FALSE,FALSE,1,$5,$5)
+			ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, description=EXCLUDED.description, instructions=EXCLUDED.instructions, source='builtin', current_version=1, updated_at=EXCLUDED.updated_at`,
+			item.id, item.name, item.description, item.instructions, now); err != nil {
+			return err
+		}
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO skill_versions (skill_id,version,name,description,instructions,published_at,created_at)
+			VALUES ($1,1,$2,$3,$4,NULL,$5)
+			ON CONFLICT (skill_id,version) DO UPDATE SET name=EXCLUDED.name, description=EXCLUDED.description, instructions=EXCLUDED.instructions`,
 			item.id, item.name, item.description, item.instructions, now); err != nil {
 			return err
 		}
@@ -150,8 +173,8 @@ func EnsureUserBuiltins(ctx context.Context, pool *pgxpool.Pool, userID string) 
 		return err
 	}
 	if _, err := pool.Exec(ctx, `
-		INSERT INTO user_skills (user_id,skill_id,enabled,installed_at)
-		SELECT $1, s.id, TRUE, $2 FROM skills s WHERE s.source='builtin'
+		INSERT INTO user_skills (user_id,skill_id,version,enabled,installed_at)
+		SELECT $1, s.id, COALESCE(s.current_version,1), TRUE, $2 FROM skills s WHERE s.source='builtin'
 		ON CONFLICT (user_id,skill_id) DO NOTHING`, userID, idgen.NowISO()); err != nil {
 		return err
 	}
@@ -166,7 +189,10 @@ func EnsureUserBuiltins(ctx context.Context, pool *pgxpool.Pool, userID string) 
 func scanSkill(row interface{ Scan(...any) error }) (Skill, error) {
 	var s Skill
 	var owner, author, publishedAt *string
-	err := row.Scan(&s.ID, &s.Name, &s.Description, &s.Instructions, &s.Source, &owner, &author, &s.Published, &publishedAt, &s.MarketVisible, &s.GitHubRepo, &s.GitHubStars, &s.SortOrder, &s.CreatedAt, &s.UpdatedAt)
+	err := row.Scan(&s.ID, &s.Name, &s.Description, &s.Instructions, &s.Source, &owner, &author, &s.Published, &publishedAt, &s.MarketVisible, &s.GitHubRepo, &s.GitHubStars, &s.SortOrder, &s.CreatedAt, &s.UpdatedAt, &s.Version)
+	if s.Version <= 0 {
+		s.Version = 1
+	}
 	if owner != nil {
 		s.OwnerUserID = *owner
 	}
@@ -179,8 +205,8 @@ func scanSkill(row interface{ Scan(...any) error }) (Skill, error) {
 	return s, err
 }
 
-const skillColumns = `id, name, description, instructions, source, owner_user_id, author_name, published, published_at, market_visible, COALESCE(github_repo,''), COALESCE(github_stars,0), sort_order, created_at, updated_at`
-const skillColumnsAliased = `s.id, s.name, s.description, s.instructions, s.source, s.owner_user_id, s.author_name, s.published, s.published_at, s.market_visible, COALESCE(s.github_repo,''), COALESCE(s.github_stars,0), s.sort_order, s.created_at, s.updated_at`
+const skillColumns = `id, name, description, instructions, source, owner_user_id, author_name, published, published_at, market_visible, COALESCE(github_repo,''), COALESCE(github_stars,0), sort_order, created_at, updated_at, current_version`
+const skillColumnsAliased = `s.id, s.name, s.description, s.instructions, s.source, s.owner_user_id, s.author_name, s.published, s.published_at, s.market_visible, COALESCE(s.github_repo,''), COALESCE(s.github_stars,0), s.sort_order, s.created_at, s.updated_at, s.current_version`
 
 // GetByID 读取全局技能定义（不做用户鉴权，仅限服务端内部使用）。
 func GetByID(ctx context.Context, pool *pgxpool.Pool, id string) (Skill, error) {
@@ -216,13 +242,56 @@ func GetMany(ctx context.Context, pool *pgxpool.Pool, ids []string) (map[string]
 	return out, rows.Err()
 }
 
+// GetVersion 读取指定版本的技能定义；version<=0 时返回当前最新版本。
+func GetVersion(ctx context.Context, pool *pgxpool.Pool, id string, version int) (Skill, error) {
+	if pool == nil || strings.TrimSpace(id) == "" {
+		return Skill{}, ErrNotFound
+	}
+	if version <= 0 {
+		return GetByID(ctx, pool, id)
+	}
+	row := pool.QueryRow(ctx, `SELECT s.id, v.name, v.description, v.instructions, s.source, s.owner_user_id, s.author_name,
+			s.published, s.published_at, s.market_visible, COALESCE(s.github_repo,''), COALESCE(s.github_stars,0), s.sort_order,
+			v.created_at, s.updated_at, v.version
+		FROM skills s JOIN skill_versions v ON v.skill_id=s.id AND v.version=$2
+		WHERE s.id=$1`, id, version)
+	s, err := scanSkill(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Skill{}, ErrNotFound
+	}
+	return s, err
+}
+
+// GetVersionedMany 按 id+version 精确读取技能版本；key 使用 SkillKey。
+func GetVersionedMany(ctx context.Context, pool *pgxpool.Pool, pairs map[string]int) (map[string]Skill, error) {
+	out := map[string]Skill{}
+	for id, version := range pairs {
+		skill, err := GetVersion(ctx, pool, id, version)
+		if errors.Is(err, ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return out, err
+		}
+		key := id
+		if version > 0 {
+			key = fmt.Sprintf("%s@%d", id, version)
+		}
+		out[key] = skill
+	}
+	return out, nil
+}
+
 // GetInstalledEnabledForLoad 返回用户已安装且启用的技能，供 load_skill 与输入框校验使用。
 func GetInstalledEnabledForLoad(ctx context.Context, pool *pgxpool.Pool, userID, id string) (Skill, error) {
 	if pool == nil || strings.TrimSpace(id) == "" {
 		return Skill{}, ErrNotFound
 	}
-	row := pool.QueryRow(ctx, `SELECT `+skillColumnsAliased+`
-		FROM skills s JOIN user_skills us ON us.skill_id=s.id
+	row := pool.QueryRow(ctx, `SELECT s.id, v.name, v.description, v.instructions, s.source, s.owner_user_id, s.author_name, s.published, s.published_at, s.market_visible,
+			COALESCE(s.github_repo,''), COALESCE(s.github_stars,0), s.sort_order, v.created_at, s.updated_at, v.version
+		FROM skills s
+		JOIN user_skills us ON us.skill_id=s.id
+		JOIN skill_versions v ON v.skill_id=s.id AND v.version=us.version
 		WHERE s.id=$1 AND us.user_id=$2 AND us.enabled=TRUE`, id, userID)
 	s, err := scanSkill(row)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -257,10 +326,12 @@ func Catalog(ctx context.Context, pool *pgxpool.Pool, userID string) ([]CatalogI
 	if err := EnsureUserBuiltins(ctx, pool, userID); err != nil {
 		return nil, err
 	}
-	rows, err := pool.Query(ctx, `SELECT s.id, s.name, s.description
-		FROM user_skills us JOIN skills s ON s.id=us.skill_id
+	rows, err := pool.Query(ctx, `SELECT s.id, v.name, v.description
+		FROM user_skills us
+		JOIN skills s ON s.id=us.skill_id
+		JOIN skill_versions v ON v.skill_id=s.id AND v.version=us.version
 		WHERE us.user_id=$1 AND us.enabled=TRUE
-		ORDER BY (s.source='builtin') DESC, s.name ASC, s.id ASC`, userID)
+		ORDER BY (s.source='builtin') DESC, v.name ASC, s.id ASC`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -294,30 +365,33 @@ func ResolveInstalled(ctx context.Context, pool *pgxpool.Pool, userID string, id
 	if len(clean) == 0 {
 		return nil, nil
 	}
-	rows, err := pool.Query(ctx, `SELECT s.id, s.name FROM user_skills us JOIN skills s ON s.id=us.skill_id
+	rows, err := pool.Query(ctx, `SELECT s.id, v.name, us.version
+		FROM user_skills us
+		JOIN skills s ON s.id=us.skill_id
+		JOIN skill_versions v ON v.skill_id=s.id AND v.version=us.version
 		WHERE us.user_id=$1 AND us.enabled=TRUE AND s.id=ANY($2)`, userID, clean)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	found := map[string]string{}
+	found := map[string]Ref{}
 	for rows.Next() {
-		var id, name string
-		if err := rows.Scan(&id, &name); err != nil {
+		var ref Ref
+		if err := rows.Scan(&ref.ID, &ref.Name, &ref.Version); err != nil {
 			return nil, err
 		}
-		found[id] = name
+		found[ref.ID] = ref
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	out := make([]Ref, 0, len(clean))
 	for _, id := range clean {
-		name, ok := found[id]
+		ref, ok := found[id]
 		if !ok {
 			return nil, fmt.Errorf("包含无效或未安装的技能")
 		}
-		out = append(out, Ref{ID: id, Name: name})
+		out = append(out, ref)
 	}
 	return out, nil
 }
@@ -366,11 +440,15 @@ func CreateUserSkill(ctx context.Context, pool *pgxpool.Pool, userID, name, desc
 	}
 	id := idgen.NewID("usk")
 	now := idgen.NowISO()
-	if _, err := tx.Exec(ctx, `INSERT INTO skills (id,name,description,instructions,source,owner_user_id,author_name,published,market_visible,created_at,updated_at)
-		VALUES ($1,$2,$3,$4,'user',$5,'',FALSE,TRUE,$6,$6)`, id, name, description, instructions, userID, now); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO skills (id,name,description,instructions,source,owner_user_id,author_name,published,market_visible,current_version,created_at,updated_at)
+		VALUES ($1,$2,$3,$4,'user',$5,'',FALSE,TRUE,1,$6,$6)`, id, name, description, instructions, userID, now); err != nil {
 		return Skill{}, err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO user_skills (user_id,skill_id,enabled,installed_at) VALUES ($1,$2,TRUE,$3)`, userID, id, now); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO skill_versions (skill_id,version,name,description,instructions,published_at,created_at)
+		VALUES ($1,1,$2,$3,$4,NULL,$5)`, id, name, description, instructions, now); err != nil {
+		return Skill{}, err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO user_skills (user_id,skill_id,version,enabled,installed_at) VALUES ($1,$2,1,TRUE,$3)`, userID, id, now); err != nil {
 		return Skill{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -380,20 +458,34 @@ func CreateUserSkill(ctx context.Context, pool *pgxpool.Pool, userID, name, desc
 }
 
 func UpdateUserSkill(ctx context.Context, pool *pgxpool.Pool, userID, id, name, description, instructions string) (Skill, error) {
-	current, err := GetByID(ctx, pool, id)
+	name, description, instructions, err := ValidateFields(name, description, instructions)
 	if err != nil {
 		return Skill{}, err
 	}
-	if current.Source != "user" || current.OwnerUserID != userID {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return Skill{}, err
+	}
+	defer tx.Rollback(ctx)
+	var source string
+	var owner *string
+	var published bool
+	var currentVersion int
+	var currentName string
+	err = tx.QueryRow(ctx, `SELECT source, owner_user_id, published, current_version, name FROM skills WHERE id=$1 FOR UPDATE`, id).
+		Scan(&source, &owner, &published, &currentVersion, &currentName)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Skill{}, ErrNotFound
+	}
+	if err != nil {
+		return Skill{}, err
+	}
+	if source != "user" || owner == nil || *owner != userID {
 		return Skill{}, ErrForbidden
 	}
-	name, description, instructions, err = ValidateFields(name, description, instructions)
-	if err != nil {
-		return Skill{}, err
-	}
-	if name != current.Name {
+	if name != currentName {
 		var exists int
-		qerr := pool.QueryRow(ctx, `SELECT 1 FROM skills WHERE owner_user_id=$1 AND name=$2 AND source='user' AND id<>$3 LIMIT 1`, userID, name, id).Scan(&exists)
+		qerr := tx.QueryRow(ctx, `SELECT 1 FROM skills WHERE owner_user_id=$1 AND name=$2 AND source='user' AND id<>$3 LIMIT 1`, userID, name, id).Scan(&exists)
 		if qerr == nil {
 			return Skill{}, ErrNameTaken
 		}
@@ -401,8 +493,25 @@ func UpdateUserSkill(ctx context.Context, pool *pgxpool.Pool, userID, id, name, 
 			return Skill{}, qerr
 		}
 	}
-	_, err = pool.Exec(ctx, `UPDATE skills SET name=$1, description=$2, instructions=$3, updated_at=$4 WHERE id=$5 AND owner_user_id=$6 AND source='user'`, name, description, instructions, idgen.NowISO(), id, userID)
-	if err != nil {
+	now := idgen.NowISO()
+	nextVersion := currentVersion + 1
+	var publishedAt any = nil
+	if published {
+		publishedAt = now
+	}
+	if _, err := tx.Exec(ctx, `UPDATE skills SET name=$1, description=$2, instructions=$3, current_version=$4, updated_at=$5 WHERE id=$6 AND owner_user_id=$7 AND source='user'`,
+		name, description, instructions, nextVersion, now, id, userID); err != nil {
+		return Skill{}, err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO skill_versions (skill_id,version,name,description,instructions,published_at,created_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7)`, id, nextVersion, name, description, instructions, publishedAt, now); err != nil {
+		return Skill{}, err
+	}
+	// 作者自己的安装引用跟随最新版本；其他用户仍然锁定自己选中的版本。
+	if _, err := tx.Exec(ctx, `UPDATE user_skills SET version=$1 WHERE user_id=$2 AND skill_id=$3`, nextVersion, userID, id); err != nil {
+		return Skill{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return Skill{}, err
 	}
 	return GetByID(ctx, pool, id)
@@ -440,7 +549,7 @@ func DeleteMine(ctx context.Context, pool *pgxpool.Pool, userID, id string) erro
 	return tx.Commit(ctx)
 }
 
-func Install(ctx context.Context, pool *pgxpool.Pool, userID, id string) error {
+func Install(ctx context.Context, pool *pgxpool.Pool, userID, id string, version int) error {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -449,7 +558,9 @@ func Install(ctx context.Context, pool *pgxpool.Pool, userID, id string) error {
 	var source string
 	var owner *string
 	var published, visible bool
-	err = tx.QueryRow(ctx, `SELECT source, owner_user_id, published, market_visible FROM skills WHERE id=$1`, id).Scan(&source, &owner, &published, &visible)
+	var currentVersion int
+	err = tx.QueryRow(ctx, `SELECT source, owner_user_id, published, market_visible, current_version FROM skills WHERE id=$1 FOR UPDATE`, id).
+		Scan(&source, &owner, &published, &visible, &currentVersion)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
@@ -461,9 +572,39 @@ func Install(ctx context.Context, pool *pgxpool.Pool, userID, id string) error {
 	if !available || (source == "github" && !visible) {
 		return ErrForbidden
 	}
+	var installedBefore bool
+	_ = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM user_skills WHERE user_id=$1 AND skill_id=$2)`, userID, id).Scan(&installedBefore)
+	target := version
+	if target <= 0 {
+		switch {
+		case source == "builtin" || source == "github" || owned:
+			target = currentVersion
+		default:
+			if err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(version),0) FROM skill_versions WHERE skill_id=$1 AND published_at IS NOT NULL`, id).Scan(&target); err != nil {
+				return err
+			}
+		}
+	}
+	if target <= 0 {
+		return ErrNotFound
+	}
+	var versionPublishedAt *string
+	err = tx.QueryRow(ctx, `SELECT published_at FROM skill_versions WHERE skill_id=$1 AND version=$2`, id, target).Scan(&versionPublishedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if !owned && source != "builtin" && source != "github" {
+		allowed := versionPublishedAt != nil && (published && visible || installedBefore)
+		if !allowed {
+			return ErrForbidden
+		}
+	}
 	now := idgen.NowISO()
-	if _, err := tx.Exec(ctx, `INSERT INTO user_skills (user_id,skill_id,enabled,installed_at) VALUES ($1,$2,TRUE,$3)
-		ON CONFLICT (user_id,skill_id) DO UPDATE SET enabled=TRUE`, userID, id, now); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO user_skills (user_id,skill_id,version,enabled,installed_at) VALUES ($1,$2,$3,TRUE,$4)
+		ON CONFLICT (user_id,skill_id) DO UPDATE SET version=EXCLUDED.version, enabled=TRUE`, userID, id, target, now); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -526,15 +667,28 @@ func Publish(ctx context.Context, pool *pgxpool.Pool, userID, id, authorName str
 	if utf8.RuneCountInString(authorName) > MaxAuthorLen {
 		return fmt.Errorf("贡献者名称不能超过 %d 个字符", MaxAuthorLen)
 	}
-	tag, err := pool.Exec(ctx, `UPDATE skills SET published=TRUE, published_at=$1, author_name=$2, market_visible=TRUE, updated_at=$1
-		WHERE id=$3 AND owner_user_id=$4 AND source='user'`, idgen.NowISO(), authorName, id, userID)
+	now := idgen.NowISO()
+	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() == 0 {
+	defer tx.Rollback(ctx)
+	var currentVersion int
+	err = tx.QueryRow(ctx, `SELECT current_version FROM skills WHERE id=$1 AND owner_user_id=$2 AND source='user' FOR UPDATE`, id, userID).Scan(&currentVersion)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrForbidden
 	}
-	return nil
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE skills SET published=TRUE, published_at=$1, author_name=$2, market_visible=TRUE, updated_at=$1 WHERE id=$3`,
+		now, authorName, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE skill_versions SET published_at=COALESCE(published_at,$1) WHERE skill_id=$2 AND version=$3`, now, id, currentVersion); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func Unpublish(ctx context.Context, pool *pgxpool.Pool, userID, id string) error {
@@ -583,25 +737,29 @@ func ListForUser(ctx context.Context, pool *pgxpool.Pool, userID string) (Payloa
 	if err := EnsureUserBuiltins(ctx, pool, userID); err != nil {
 		return out, err
 	}
-	// 已安装
-	rows, err := pool.Query(ctx, `SELECT s.id, s.name, s.description, s.source, s.owner_user_id, s.author_name, s.published, s.market_visible,
-			COALESCE(s.github_repo,''), COALESCE(s.github_stars,0), s.created_at, s.updated_at, us.enabled, us.installed_at
-		FROM user_skills us JOIN skills s ON s.id=us.skill_id
+	// 已安装：名称与描述显示用户当前选中的版本
+	rows, err := pool.Query(ctx, `SELECT s.id, v.name, v.description, s.source, s.owner_user_id, s.author_name, s.published, s.market_visible,
+			COALESCE(s.github_repo,''), COALESCE(s.github_stars,0), s.created_at, s.updated_at, us.enabled, us.installed_at,
+			s.current_version, us.version
+		FROM user_skills us
+		JOIN skills s ON s.id=us.skill_id
+		JOIN skill_versions v ON v.skill_id=s.id AND v.version=us.version
 		WHERE us.user_id=$1
-		ORDER BY (s.source='builtin') DESC, us.installed_at DESC, s.name ASC`, userID)
+		ORDER BY (s.source='builtin') DESC, us.installed_at DESC, v.name ASC`, userID)
 	if err != nil {
 		return out, err
 	}
 	for rows.Next() {
 		var it Item
 		var owner, author *string
-		if err := rows.Scan(&it.ID, &it.Name, &it.Description, &it.Source, &owner, &author, &it.Published, &it.MarketVisible, &it.GitHubRepo, &it.GitHubStars, &it.CreatedAt, &it.UpdatedAt, &it.Enabled, &it.InstalledAt); err != nil {
+		if err := rows.Scan(&it.ID, &it.Name, &it.Description, &it.Source, &owner, &author, &it.Published, &it.MarketVisible, &it.GitHubRepo, &it.GitHubStars, &it.CreatedAt, &it.UpdatedAt, &it.Enabled, &it.InstalledAt, &it.Version, &it.InstalledVersion); err != nil {
 			rows.Close()
 			return out, err
 		}
 		it.Builtin = it.Source == "builtin"
 		it.Owned = owner != nil && *owner == userID
 		it.Installed = true
+		it.ViewedVersion = it.InstalledVersion
 		if author != nil {
 			it.AuthorName = *author
 		}
@@ -613,7 +771,8 @@ func ListForUser(ctx context.Context, pool *pgxpool.Pool, userID string) (Payloa
 	}
 	// GitHub 热门
 	rows, err = pool.Query(ctx, `SELECT s.id, s.name, s.description, s.source, s.author_name, s.github_repo, COALESCE(s.github_stars,0), s.created_at, s.updated_at,
-			EXISTS(SELECT 1 FROM user_skills us WHERE us.user_id=$1 AND us.skill_id=s.id)
+			EXISTS(SELECT 1 FROM user_skills us WHERE us.user_id=$1 AND us.skill_id=s.id),
+			s.current_version, COALESCE((SELECT us.version FROM user_skills us WHERE us.user_id=$1 AND us.skill_id=s.id),0)
 		FROM skills s WHERE s.source='github' AND s.market_visible=TRUE
 		ORDER BY s.sort_order ASC, s.github_stars DESC, s.id ASC`, userID)
 	if err != nil {
@@ -621,10 +780,11 @@ func ListForUser(ctx context.Context, pool *pgxpool.Pool, userID string) (Payloa
 	}
 	for rows.Next() {
 		var it Item
-		if err := rows.Scan(&it.ID, &it.Name, &it.Description, &it.Source, &it.AuthorName, &it.GitHubRepo, &it.GitHubStars, &it.CreatedAt, &it.UpdatedAt, &it.Installed); err != nil {
+		if err := rows.Scan(&it.ID, &it.Name, &it.Description, &it.Source, &it.AuthorName, &it.GitHubRepo, &it.GitHubStars, &it.CreatedAt, &it.UpdatedAt, &it.Installed, &it.Version, &it.InstalledVersion); err != nil {
 			rows.Close()
 			return out, err
 		}
+		it.ViewedVersion = it.Version
 		out.MarketGitHub = append(out.MarketGitHub, it)
 	}
 	rows.Close()
@@ -633,7 +793,8 @@ func ListForUser(ctx context.Context, pool *pgxpool.Pool, userID string) (Payloa
 	}
 	// 用户贡献
 	rows, err = pool.Query(ctx, `SELECT s.id, s.name, s.description, s.source, s.owner_user_id, s.author_name, s.published, s.created_at, s.updated_at,
-			EXISTS(SELECT 1 FROM user_skills us WHERE us.user_id=$1 AND us.skill_id=s.id)
+			EXISTS(SELECT 1 FROM user_skills us WHERE us.user_id=$1 AND us.skill_id=s.id),
+			s.current_version, COALESCE((SELECT us.version FROM user_skills us WHERE us.user_id=$1 AND us.skill_id=s.id),0)
 		FROM skills s WHERE s.source='user' AND s.published=TRUE AND s.market_visible=TRUE
 		ORDER BY s.published_at DESC NULLS LAST, s.created_at DESC, s.id ASC`, userID)
 	if err != nil {
@@ -642,20 +803,22 @@ func ListForUser(ctx context.Context, pool *pgxpool.Pool, userID string) (Payloa
 	for rows.Next() {
 		var it Item
 		var owner *string
-		if err := rows.Scan(&it.ID, &it.Name, &it.Description, &it.Source, &owner, &it.AuthorName, &it.Published, &it.CreatedAt, &it.UpdatedAt, &it.Installed); err != nil {
+		if err := rows.Scan(&it.ID, &it.Name, &it.Description, &it.Source, &owner, &it.AuthorName, &it.Published, &it.CreatedAt, &it.UpdatedAt, &it.Installed, &it.Version, &it.InstalledVersion); err != nil {
 			rows.Close()
 			return out, err
 		}
 		it.Owned = owner != nil && *owner == userID
+		it.ViewedVersion = it.Version
 		out.MarketContributed = append(out.MarketContributed, it)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return out, err
 	}
-	// 我的
+	// 我的（作者总是看到最新版本）
 	rows, err = pool.Query(ctx, `SELECT s.id, s.name, s.description, s.instructions, s.published, s.author_name, s.created_at, s.updated_at,
-			EXISTS(SELECT 1 FROM user_skills us WHERE us.user_id=$1 AND us.skill_id=s.id)
+			EXISTS(SELECT 1 FROM user_skills us WHERE us.user_id=$1 AND us.skill_id=s.id),
+			s.current_version, COALESCE((SELECT us.version FROM user_skills us WHERE us.user_id=$1 AND us.skill_id=s.id),0)
 		FROM skills s WHERE s.owner_user_id=$1 AND s.source='user'
 		ORDER BY s.created_at DESC, s.id DESC`, userID)
 	if err != nil {
@@ -663,12 +826,13 @@ func ListForUser(ctx context.Context, pool *pgxpool.Pool, userID string) (Payloa
 	}
 	for rows.Next() {
 		var it Item
-		if err := rows.Scan(&it.ID, &it.Name, &it.Description, &it.Instructions, &it.Published, &it.AuthorName, &it.CreatedAt, &it.UpdatedAt, &it.Installed); err != nil {
+		if err := rows.Scan(&it.ID, &it.Name, &it.Description, &it.Instructions, &it.Published, &it.AuthorName, &it.CreatedAt, &it.UpdatedAt, &it.Installed, &it.Version, &it.InstalledVersion); err != nil {
 			rows.Close()
 			return out, err
 		}
 		it.Source = "user"
 		it.Owned = true
+		it.ViewedVersion = it.Version
 		out.Mine = append(out.Mine, it)
 	}
 	rows.Close()
@@ -709,13 +873,14 @@ func usageCounts(ctx context.Context, pool *pgxpool.Pool) map[string]int64 {
 	return counts
 }
 
-// GetDetailForUser 返回某个技能的完整详情（含指令全文），仅对可见/已安装/自建技能开放。
-func GetDetailForUser(ctx context.Context, pool *pgxpool.Pool, userID, id string) (Item, error) {
+// GetDetailForUser 返回某个技能的详情与版本列表；version<=0 时优先显示用户已安装版本，否则显示最新版本。
+func GetDetailForUser(ctx context.Context, pool *pgxpool.Pool, userID, id string, version int) (Item, error) {
 	var it Item
 	var owner, author *string
+	var currentVersion, installedVersion int
 	err := pool.QueryRow(ctx, `SELECT s.id, s.name, s.description, s.instructions, s.source, s.owner_user_id, s.author_name,
 			s.published, s.market_visible, COALESCE(s.github_repo,''), COALESCE(s.github_stars,0), s.created_at, s.updated_at,
-			COALESCE(us.enabled, FALSE), (us.user_id IS NOT NULL), COALESCE(us.installed_at,'')
+			s.current_version, COALESCE(us.enabled, FALSE), (us.user_id IS NOT NULL), COALESCE(us.installed_at,''), COALESCE(us.version,0)
 		FROM skills s LEFT JOIN user_skills us ON us.skill_id=s.id AND us.user_id=$2
 		WHERE s.id=$1 AND (
 			s.source='builtin'
@@ -725,7 +890,7 @@ func GetDetailForUser(ctx context.Context, pool *pgxpool.Pool, userID, id string
 			OR us.user_id IS NOT NULL
 		)`, id, userID).Scan(&it.ID, &it.Name, &it.Description, &it.Instructions, &it.Source, &owner, &author,
 		&it.Published, &it.MarketVisible, &it.GitHubRepo, &it.GitHubStars, &it.CreatedAt, &it.UpdatedAt,
-		&it.Enabled, &it.Installed, &it.InstalledAt)
+		&currentVersion, &it.Enabled, &it.Installed, &it.InstalledAt, &installedVersion)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return it, ErrNotFound
 	}
@@ -733,9 +898,61 @@ func GetDetailForUser(ctx context.Context, pool *pgxpool.Pool, userID, id string
 		return it, err
 	}
 	it.Builtin = it.Source == "builtin"
-	it.Owned = owner != nil && *owner == userID
+	it.Owned = owner != nil && *owner == userID && it.Source == "user"
 	if author != nil {
 		it.AuthorName = *author
+	}
+	it.Version = currentVersion
+	it.InstalledVersion = installedVersion
+	target := version
+	if target <= 0 {
+		if installedVersion > 0 {
+			target = installedVersion
+		} else {
+			target = currentVersion
+		}
+	}
+	var vName, vDesc, vInstr, vCreated string
+	var vPublished *string
+	err = pool.QueryRow(ctx, `SELECT name, description, instructions, created_at, published_at FROM skill_versions WHERE skill_id=$1 AND version=$2`, id, target).
+		Scan(&vName, &vDesc, &vInstr, &vCreated, &vPublished)
+	if errors.Is(err, pgx.ErrNoRows) {
+		if target != currentVersion {
+			return it, ErrNotFound
+		}
+		vName, vDesc, vInstr, vCreated = it.Name, it.Description, it.Instructions, it.UpdatedAt
+	} else if err != nil {
+		return it, err
+	}
+	if it.Source == "user" && !it.Owned && vPublished == nil {
+		return it, ErrNotFound
+	}
+	it.Name = vName
+	it.Description = vDesc
+	it.Instructions = vInstr
+	it.UpdatedAt = vCreated
+	it.ViewedVersion = target
+
+	rows, err := pool.Query(ctx, `SELECT version, created_at, COALESCE(published_at,'') FROM skill_versions WHERE skill_id=$1 ORDER BY version DESC`, id)
+	if err != nil {
+		return it, err
+	}
+	defer rows.Close()
+	it.Versions = []VersionInfo{}
+	for rows.Next() {
+		var vi VersionInfo
+		if err := rows.Scan(&vi.Version, &vi.CreatedAt, &vi.PublishedAt); err != nil {
+			return it, err
+		}
+		vi.Public = it.Source != "user" || vi.PublishedAt != ""
+		if it.Source == "user" && !it.Owned && !vi.Public {
+			continue
+		}
+		vi.Current = vi.Version == currentVersion
+		it.Versions = append(it.Versions, vi)
+	}
+	if err := rows.Err(); err != nil {
+		return it, err
 	}
 	_ = pool.QueryRow(ctx, `SELECT COUNT(DISTINCT m.id)::bigint
 		FROM messages m
@@ -787,7 +1004,7 @@ func ParseRefsString(raw string) []Ref {
 // DetailForTool 返回供 agent 工具使用的简洁信息。
 func DetailForTool(s Skill) string {
 	payload := map[string]any{
-		"id": s.ID, "name": s.Name, "description": s.Description, "instructions": s.Instructions,
+		"id": s.ID, "name": s.Name, "version": s.Version, "description": s.Description, "instructions": s.Instructions,
 		"source": s.Source, "published": s.Published, "authorName": s.AuthorName,
 	}
 	raw, _ := json.Marshal(payload)

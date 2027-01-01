@@ -330,13 +330,21 @@ func SyncGitHub(ctx context.Context, pool *pgxpool.Pool, token, query string) er
 	for _, item := range list {
 		ids = append(ids, item.ID)
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO skills (id,name,description,instructions,source,owner_user_id,author_name,published,market_visible,github_repo,github_stars,sort_order,created_at,updated_at)
-			VALUES ($1,$2,$3,$4,'github',NULL,'',FALSE,TRUE,$5,$6,$7,$8,$8)
+			INSERT INTO skills (id,name,description,instructions,source,owner_user_id,author_name,published,market_visible,github_repo,github_stars,sort_order,current_version,created_at,updated_at)
+			VALUES ($1,$2,$3,$4,'github',NULL,'',FALSE,TRUE,$5,$6,$7,1,$8,$8)
 			ON CONFLICT (id) DO UPDATE SET
 				name=EXCLUDED.name, description=EXCLUDED.description, instructions=EXCLUDED.instructions,
 				github_repo=EXCLUDED.github_repo, github_stars=EXCLUDED.github_stars, sort_order=EXCLUDED.sort_order,
-				market_visible=TRUE, updated_at=EXCLUDED.updated_at`,
+				market_visible=TRUE, current_version=1, updated_at=EXCLUDED.updated_at`,
 			item.ID, item.Name, item.Description, item.Instructions, item.Repo, item.Stars, item.SortOrder, now); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO skill_versions (skill_id,version,name,description,instructions,published_at,created_at)
+			VALUES ($1,1,$2,$3,$4,NULL,$5)
+			ON CONFLICT (skill_id,version) DO UPDATE SET
+				name=EXCLUDED.name, description=EXCLUDED.description, instructions=EXCLUDED.instructions`,
+			item.ID, item.Name, item.Description, item.Instructions, now); err != nil {
 			return err
 		}
 	}

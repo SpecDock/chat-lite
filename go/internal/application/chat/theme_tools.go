@@ -52,7 +52,8 @@ func executeThemeTool(ctx context.Context, pool *pgxpool.Pool, in Input, name st
 		for _, item := range items {
 			brief = append(brief, map[string]any{
 				"id": item.ID, "name": item.Name, "scheme": item.Scheme, "builtin": item.Builtin,
-				"owned": item.Owned, "active": item.Active, "published": item.Published, "tokens": item.Tokens,
+				"owned": item.Owned, "active": item.Active, "published": item.Published,
+				"version": item.Version, "viewedVersion": item.ViewedVersion, "installedVersion": item.InstalledVersion, "tokens": item.Tokens,
 			})
 		}
 		raw, _ := json.Marshal(brief)
@@ -66,7 +67,7 @@ func executeThemeTool(ctx context.Context, pool *pgxpool.Pool, in Input, name st
 		if err != nil {
 			return "创建主题失败：" + err.Error(), nil, []Event{{Type: "think", Text: "创建主题失败"}}
 		}
-		return fmt.Sprintf("已创建主题「%s」（id=%s，scheme=%s），并已自动应用为当前主题。", created.Name, created.ID, created.Scheme), nil, []Event{{Type: "think", Text: "主题创建完成：" + created.Name}}
+		return fmt.Sprintf("已创建主题「%s」（id=%s，scheme=%s，v%d），并已自动应用为当前主题。", created.Name, created.ID, created.Scheme, created.Version), nil, []Event{{Type: "think", Text: "主题创建完成：" + created.Name}}
 	case "theme_update":
 		id := strings.TrimSpace(stringArg(args["id"]))
 		if id == "" {
@@ -101,7 +102,7 @@ func executeThemeTool(ctx context.Context, pool *pgxpool.Pool, in Input, name st
 			}
 			return "主题更新失败：" + err.Error(), nil, []Event{{Type: "think", Text: "主题更新失败"}}
 		}
-		return fmt.Sprintf("已更新主题「%s」（id=%s）。如果它正在使用中，页面会立即应用新配色。", updated.Name, updated.ID), nil, []Event{{Type: "think", Text: "主题已更新：" + updated.Name}}
+		return fmt.Sprintf("已更新主题「%s」（id=%s，新版本 v%d）。如果它正在使用中，你的页面会立即应用新配色；已发布时新版本会自动公开，其他用户仍保留各自选中的版本，可在主题版本中切换。", updated.Name, updated.ID, updated.Version), nil, []Event{{Type: "think", Text: "主题已更新：" + updated.Name}}
 	case "theme_delete":
 		id := strings.TrimSpace(stringArg(args["id"]))
 		if id == "" {

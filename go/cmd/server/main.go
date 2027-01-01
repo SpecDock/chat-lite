@@ -51,6 +51,10 @@ func main() {
 		if err := themes.EnsureBuiltinThemes(ctx, pool); err != nil {
 			log.Printf("[themes] init builtin failed: %v", err)
 		}
+		if err := httpapi.EnsureConversationShares(ctx, pool); err != nil {
+			log.Printf("[share] migrate legacy shares failed: %v", err)
+		}
+		httpapi.StartShareGC(ctx, pool)
 		skills.StartGitHubSync(ctx, pool, cfg.Skills.GitHubToken, cfg.Skills.GitHubQuery)
 	}
 	mux := http.NewServeMux()

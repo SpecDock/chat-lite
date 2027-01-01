@@ -54,6 +54,7 @@ type messagePair struct {
 type attachmentFile struct {
 	ID       string
 	FilePath string
+	RefCount int
 }
 
 func (a *App) registerConversations(mux *http.ServeMux) {
@@ -760,14 +761,14 @@ func (a *App) touchConversation(ctx context.Context, conversationID, userID stri
 }
 
 func (a *App) deleteConversationData(ctx context.Context, conversationID, userID string) ([]attachmentFile, error) {
-	rows, err := a.Pool.Query(ctx, `SELECT id,file_path FROM attachments WHERE conversation_id=$1 AND user_id=$2`, conversationID, userID)
+	rows, err := a.Pool.Query(ctx, `SELECT id,file_path,ref_count FROM attachments WHERE conversation_id=$1 AND user_id=$2`, conversationID, userID)
 	if err != nil {
 		return nil, err
 	}
 	var files []attachmentFile
 	for rows.Next() {
 		var file attachmentFile
-		if err := rows.Scan(&file.ID, &file.FilePath); err != nil {
+		if err := rows.Scan(&file.ID, &file.FilePath, &file.RefCount); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -779,22 +780,12 @@ func (a *App) deleteConversationData(ctx context.Context, conversationID, userID
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	if len(files) > 0 {
-		ids := make([]any, len(files))
-		for i, file := range files {
-			ids[i] = file.ID
-		}
-		ph := placeholders(len(files), 1)
-		args := append(ids, userID)
-		if _, err = tx.Exec(ctx, `UPDATE users SET avatar_attachment_id=NULL WHERE avatar_attachment_id IN (`+ph+`) AND id=$`+itoa(len(files)+1), args...); err != nil {
-			return nil, err
-		}
-		if _, err = tx.Exec(ctx, `DELETE FROM image_generations WHERE result_attachment_id IN (`+ph+`) AND user_id=$`+itoa(len(files)+1), args...); err != nil {
-			return nil, err
-		}
-		if _, err = tx.Exec(ctx, `DELETE FROM attachments WHERE id IN (`+ph+`) AND user_id=$`+itoa(len(files)+1), args...); err != nil {
-			return nil, err
-		}
+	removed, err := deleteAttachmentRows(ctx, tx, files, userID)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE conversation_shares SET source_deleted_at=COALESCE(source_deleted_at,$1) WHERE conversation_id=$2`, idgen.NowISO(), conversationID); err != nil {
+		return nil, err
 	}
 	if _, err = tx.Exec(ctx, `DELETE FROM messages WHERE conversation_id=$1 AND user_id=$2`, conversationID, userID); err != nil {
 		return nil, err
@@ -805,7 +796,7 @@ func (a *App) deleteConversationData(ctx context.Context, conversationID, userID
 	if err = tx.Commit(ctx); err != nil {
 		return nil, err
 	}
-	return files, nil
+	return removed, nil
 }
 
 func dropContextCache(ctx context.Context, conversationID string) {
@@ -866,11 +857,12 @@ func (a *App) deleteMessagePairData(ctx context.Context, conversationID, userID 
 	if pair.Assistant != nil {
 		messageIDs = append(messageIDs, pair.Assistant.ID)
 	}
-	files, err := attachmentsForRemoval(ctx, tx, conversationID, userID, messageIDs, refs, "")
+	candidates, err := attachmentsForRemoval(ctx, tx, conversationID, userID, messageIDs, refs, "")
 	if err != nil {
 		return false, nil, nil, err
 	}
-	if err = deleteAttachmentRows(ctx, tx, files, userID); err != nil {
+	files, err := deleteAttachmentRows(ctx, tx, candidates, userID)
+	if err != nil {
 		return false, nil, nil, err
 	}
 	args := make([]any, 0, len(messageIDs)+2)
@@ -889,21 +881,25 @@ func (a *App) deleteMessagePairData(ctx context.Context, conversationID, userID 
 		if err = a.cleanupConversationWorkspace(ctx, conversationID, userID); err != nil {
 			return false, nil, nil, err
 		}
-		rows, err := tx.Query(ctx, `SELECT id,file_path FROM attachments WHERE conversation_id=$1 AND user_id=$2`, conversationID, userID)
+		rows, err := tx.Query(ctx, `SELECT id,file_path,ref_count FROM attachments WHERE conversation_id=$1 AND user_id=$2`, conversationID, userID)
 		if err != nil {
 			return false, nil, nil, err
 		}
 		var rest []attachmentFile
 		for rows.Next() {
 			var file attachmentFile
-			if err = rows.Scan(&file.ID, &file.FilePath); err != nil {
+			if err = rows.Scan(&file.ID, &file.FilePath, &file.RefCount); err != nil {
 				rows.Close()
 				return false, nil, nil, err
 			}
 			rest = append(rest, file)
 		}
 		rows.Close()
-		if err = deleteAttachmentRows(ctx, tx, rest, userID); err != nil {
+		restRemoved, err := deleteAttachmentRows(ctx, tx, rest, userID)
+		if err != nil {
+			return false, nil, nil, err
+		}
+		if _, err = tx.Exec(ctx, `UPDATE conversation_shares SET source_deleted_at=COALESCE(source_deleted_at,$1) WHERE conversation_id=$2`, idgen.NowISO(), conversationID); err != nil {
 			return false, nil, nil, err
 		}
 		if _, err = tx.Exec(ctx, `DELETE FROM conversations WHERE id=$1 AND user_id=$2`, conversationID, userID); err != nil {
@@ -912,7 +908,7 @@ func (a *App) deleteMessagePairData(ctx context.Context, conversationID, userID 
 		if err = tx.Commit(ctx); err != nil {
 			return false, nil, nil, err
 		}
-		return true, append(files, rest...), nil, nil
+		return true, append(files, restRemoved...), nil, nil
 	}
 	if _, err = tx.Exec(ctx, `UPDATE conversations SET updated_at=$1 WHERE id=$2 AND user_id=$3`, idgen.NowISO(), conversationID, userID); err != nil {
 		return false, nil, nil, err
@@ -959,7 +955,7 @@ func attachmentsForRemoval(ctx context.Context, tx pgx.Tx, conversationID, userI
 			args = append(args, id)
 		}
 	}
-	sql := `SELECT id,file_path FROM attachments WHERE conversation_id=$1 AND user_id=$2 AND (` + strings.Join(clauses, " OR ") + `)`
+	sql := `SELECT id,file_path,ref_count FROM attachments WHERE conversation_id=$1 AND user_id=$2 AND (` + strings.Join(clauses, " OR ") + `)`
 	if protect != "" {
 		args = append(args, protect)
 		sql += ` AND (message_id IS NULL OR message_id<>$` + itoa(len(args)) + `)`
@@ -972,7 +968,7 @@ func attachmentsForRemoval(ctx context.Context, tx pgx.Tx, conversationID, userI
 	var files []attachmentFile
 	for rows.Next() {
 		var file attachmentFile
-		if err := rows.Scan(&file.ID, &file.FilePath); err != nil {
+		if err := rows.Scan(&file.ID, &file.FilePath, &file.RefCount); err != nil {
 			return nil, err
 		}
 		files = append(files, file)
@@ -980,25 +976,52 @@ func attachmentsForRemoval(ctx context.Context, tx pgx.Tx, conversationID, userI
 	return files, nil
 }
 
-func deleteAttachmentRows(ctx context.Context, tx pgx.Tx, files []attachmentFile, userID string) error {
+func deleteAttachmentRows(ctx context.Context, tx pgx.Tx, files []attachmentFile, userID string) ([]attachmentFile, error) {
 	if len(files) == 0 {
-		return nil
+		return nil, nil
 	}
-	args := make([]any, 0, len(files)+1)
+	allIDs := make([]any, 0, len(files))
+	var deleteFiles []attachmentFile
+	var heldIDs []string
 	for _, file := range files {
-		args = append(args, file.ID)
+		allIDs = append(allIDs, file.ID)
+		if file.RefCount > 0 {
+			heldIDs = append(heldIDs, file.ID)
+		} else {
+			deleteFiles = append(deleteFiles, file)
+		}
 	}
-	args = append(args, userID)
+	args := append(append([]any{}, allIDs...), userID)
 	ph := placeholders(len(files), 1)
 	userPh := "$" + itoa(len(files)+1)
+	// 这些附件即使被分享快照引用，也不再属于原消息/原会话，头像与生图记录按原逻辑清理。
 	if _, err := tx.Exec(ctx, `UPDATE users SET avatar_attachment_id=NULL WHERE avatar_attachment_id IN (`+ph+`) AND id=`+userPh, args...); err != nil {
-		return err
+		return nil, err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM image_generations WHERE result_attachment_id IN (`+ph+`) AND user_id=`+userPh, args...); err != nil {
-		return err
+		return nil, err
 	}
-	_, err := tx.Exec(ctx, `DELETE FROM attachments WHERE id IN (`+ph+`) AND user_id=`+userPh, args...)
-	return err
+	if len(heldIDs) > 0 {
+		heldArgs := make([]any, 0, len(heldIDs)+1)
+		for _, id := range heldIDs {
+			heldArgs = append(heldArgs, id)
+		}
+		heldArgs = append(heldArgs, userID)
+		if _, err := tx.Exec(ctx, `UPDATE attachments SET message_id=NULL, conversation_id=NULL WHERE id IN (`+placeholders(len(heldIDs), 1)+`) AND user_id=$`+itoa(len(heldIDs)+1), heldArgs...); err != nil {
+			return nil, err
+		}
+	}
+	if len(deleteFiles) > 0 {
+		delArgs := make([]any, 0, len(deleteFiles)+1)
+		for _, file := range deleteFiles {
+			delArgs = append(delArgs, file.ID)
+		}
+		delArgs = append(delArgs, userID)
+		if _, err := tx.Exec(ctx, `DELETE FROM attachments WHERE id IN (`+placeholders(len(deleteFiles), 1)+`) AND user_id=$`+itoa(len(deleteFiles)+1), delArgs...); err != nil {
+			return nil, err
+		}
+	}
+	return deleteFiles, nil
 }
 
 func itoa(n int) string {
