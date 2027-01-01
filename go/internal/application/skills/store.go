@@ -23,11 +23,12 @@ const (
 )
 
 var (
-	ErrNotFound   = errors.New("技能不存在")
-	ErrForbidden  = errors.New("无权操作该技能")
-	ErrBuiltin    = errors.New("内置技能不能删除")
-	ErrNameTaken  = errors.New("技能名称已存在")
-	ErrNotInstall = errors.New("技能未安装")
+	ErrNotFound        = errors.New("技能不存在")
+	ErrForbidden       = errors.New("无权操作该技能")
+	ErrBuiltin         = errors.New("内置技能不能删除")
+	ErrBuiltinDisabled = errors.New("内置技能不可停用")
+	ErrNameTaken       = errors.New("技能名称已存在")
+	ErrNotInstall      = errors.New("技能未安装")
 )
 
 var nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,49}$`)
@@ -147,10 +148,17 @@ func EnsureUserBuiltins(ctx context.Context, pool *pgxpool.Pool, userID string) 
 	if err := EnsureBuiltinCreator(ctx, pool); err != nil {
 		return err
 	}
-	_, err := pool.Exec(ctx, `
+	if _, err := pool.Exec(ctx, `
 		INSERT INTO user_skills (user_id,skill_id,enabled,installed_at)
 		SELECT $1, s.id, TRUE, $2 FROM skills s WHERE s.source='builtin'
-		ON CONFLICT (user_id,skill_id) DO NOTHING`, userID, idgen.NowISO())
+		ON CONFLICT (user_id,skill_id) DO NOTHING`, userID, idgen.NowISO()); err != nil {
+		return err
+	}
+	// Built-in skills are always installed and enabled; never allow them to stay disabled.
+	_, err := pool.Exec(ctx, `
+		UPDATE user_skills us SET enabled=TRUE
+		FROM skills s
+		WHERE us.skill_id=s.id AND us.user_id=$1 AND s.source='builtin' AND us.enabled=FALSE`, userID)
 	return err
 }
 
@@ -491,6 +499,17 @@ func Uninstall(ctx context.Context, pool *pgxpool.Pool, userID, id string) error
 }
 
 func SetEnabled(ctx context.Context, pool *pgxpool.Pool, userID, id string, enabled bool) error {
+	var source string
+	err := pool.QueryRow(ctx, `SELECT source FROM skills WHERE id=$1`, id).Scan(&source)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if source == "builtin" && !enabled {
+		return ErrBuiltinDisabled
+	}
 	tag, err := pool.Exec(ctx, `UPDATE user_skills SET enabled=$1 WHERE user_id=$2 AND skill_id=$3`, enabled, userID, id)
 	if err != nil {
 		return err
@@ -628,6 +647,37 @@ func ListForUser(ctx context.Context, pool *pgxpool.Pool, userID string) (Payloa
 		return out, err
 	}
 	return out, nil
+}
+
+// GetDetailForUser 返回某个技能的完整详情（含指令全文），仅对可见/已安装/自建技能开放。
+func GetDetailForUser(ctx context.Context, pool *pgxpool.Pool, userID, id string) (Item, error) {
+	var it Item
+	var owner, author *string
+	err := pool.QueryRow(ctx, `SELECT s.id, s.name, s.description, s.instructions, s.source, s.owner_user_id, s.author_name,
+			s.published, s.market_visible, COALESCE(s.github_repo,''), COALESCE(s.github_stars,0), s.created_at, s.updated_at,
+			COALESCE(us.enabled, FALSE), (us.user_id IS NOT NULL), COALESCE(us.installed_at,'')
+		FROM skills s LEFT JOIN user_skills us ON us.skill_id=s.id AND us.user_id=$2
+		WHERE s.id=$1 AND (
+			s.source='builtin'
+			OR (s.source='github' AND s.market_visible=TRUE)
+			OR (s.source='user' AND s.owner_user_id=$2)
+			OR (s.source='user' AND s.published=TRUE AND s.market_visible=TRUE)
+			OR us.user_id IS NOT NULL
+		)`, id, userID).Scan(&it.ID, &it.Name, &it.Description, &it.Instructions, &it.Source, &owner, &author,
+		&it.Published, &it.MarketVisible, &it.GitHubRepo, &it.GitHubStars, &it.CreatedAt, &it.UpdatedAt,
+		&it.Enabled, &it.Installed, &it.InstalledAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return it, ErrNotFound
+	}
+	if err != nil {
+		return it, err
+	}
+	it.Builtin = it.Source == "builtin"
+	it.Owned = owner != nil && *owner == userID
+	if author != nil {
+		it.AuthorName = *author
+	}
+	return it, nil
 }
 
 // InstalledEnabledList 供输入框选择器使用：仅返回已安装且启用的技能名称与描述。

@@ -11,6 +11,7 @@ import (
 
 func (a *App) registerSkills(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/skills", a.withAuth(a.listSkills))
+	mux.HandleFunc("GET /api/skills/{id}", a.withAuth(a.skillDetail))
 	mux.HandleFunc("POST /api/skills", a.withAuth(a.createSkill))
 	mux.HandleFunc("PUT /api/skills/{id}", a.withAuth(a.updateSkill))
 	mux.HandleFunc("DELETE /api/skills/{id}", a.withAuth(a.deleteSkill))
@@ -29,7 +30,7 @@ func skillErrorStatus(err error) int {
 		return 403
 	case errors.Is(err, skills.ErrNameTaken):
 		return 409
-	case errors.Is(err, skills.ErrBuiltin), errors.Is(err, skills.ErrNotInstall):
+	case errors.Is(err, skills.ErrBuiltin), errors.Is(err, skills.ErrBuiltinDisabled), errors.Is(err, skills.ErrNotInstall):
 		return 400
 	default:
 		return 400
@@ -50,6 +51,15 @@ func (a *App) listSkills(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, 200, payload)
+}
+
+func (a *App) skillDetail(w http.ResponseWriter, r *http.Request) {
+	skill, err := skills.GetDetailForUser(r.Context(), a.Pool, authFrom(r).UserID, r.PathValue("id"))
+	if err != nil {
+		writeSkillErr(w, err)
+		return
+	}
+	httpx.WriteJSON(w, 200, map[string]any{"skill": skill})
 }
 
 func (a *App) createSkill(w http.ResponseWriter, r *http.Request) {

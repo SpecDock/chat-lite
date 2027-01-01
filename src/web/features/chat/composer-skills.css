@@ -261,32 +261,34 @@
   font-size: 11.5px;
 }
 
-.message-skills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  justify-content: flex-end;
-  max-width: 100%;
-}
-.message-skill-tag {
+/* Skills rendered inline inside the user message bubble, like parts of the text */
+.user-inline-message { display: block; min-width: 0; }
+.message-skill-inline-group { display: inline; }
+.message-skill-inline {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 7px;
-  border: 1px solid color-mix(in srgb, var(--accent-fg) 28%, var(--canvas));
-  border-radius: 7px;
-  background: var(--accent-bg);
-  color: var(--accent-fg);
-  font-size: 11.5px;
-  font-weight: 600;
-  line-height: 1.5;
+  gap: 3px;
+  height: 22px;
+  margin: 0 4px 0 0;
+  padding: 0 5px 0 4px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--primary-fg) 16%, transparent);
+  color: var(--primary-fg);
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 22px;
+  vertical-align: -3px;
+  white-space: nowrap;
   max-width: 100%;
 }
-.message-skill-tag span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+.message-skill-inline > svg { flex: 0 0 auto; }
+.message-skill-inline > span { overflow: hidden; text-overflow: ellipsis; }
+.user-inline-message__text { display: inline; }
+.user-inline-message__text .markdown,
+.user-inline-message__text .streaming-markdown,
+.user-inline-message__text .streaming-markdown-block { display: inline; }
+.user-inline-message__text .streaming-markdown-block > p:first-child { display: inline; margin: 0; }
+.user-inline-message__text .markdown > :first-child { margin-top: 0; }
 
 @keyframes composer-menu-in {
   from { opacity: 0; transform: translateY(4px) scale(0.99); }

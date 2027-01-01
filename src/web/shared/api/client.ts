@@ -95,6 +95,7 @@ export const api = {
   },
   deleteStudioImage: (id: string) => fetch(`/api/studio/images/${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'include' }).then(parseStudio),
   skills: () => fetch('/api/skills', { credentials: 'include', cache: 'no-store' }).then(r => parse<SkillPayload>(r)),
+  skillDetail: (id: string) => fetch(`/api/skills/${encodeURIComponent(id)}`, { credentials: 'include', cache: 'no-store' }).then(r => parse<{ skill: SkillDTO }>(r)),
   createSkill: (body: { name: string; description: string; instructions: string }) => fetch('/api/skills', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(r => parse<{ ok: boolean; id: string; skill: SkillDTO }>(r)),
   updateSkill: (id: string, body: { name: string; description: string; instructions: string }) => fetch(`/api/skills/${encodeURIComponent(id)}`, { method: 'PUT', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(r => parse<{ ok: boolean; skill: SkillDTO }>(r)),
   deleteSkill: (id: string) => fetch(`/api/skills/${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'include' }).then(r => parse<{ ok: boolean }>(r)),

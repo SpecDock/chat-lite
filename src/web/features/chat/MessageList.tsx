@@ -402,7 +402,10 @@ export default function MessageList({ messages, conversationId, storageKey, scro
         const streaming = message.status === 'streaming';
         const attachmentPaths = attachments.length ? new Set(attachments.map(attachment => attachment.src)) : undefined;
         const visibleText = visibleContent(message);
-        const copyText = userParts?.references.length ? composeUserMessage(userParts.text, userParts.references)
+        const userSkillsPrefix = isUser && message.skills?.length ? message.skills.map(skill => `/${skill.name}`).join(' ') : '';
+        const userCopyBase = userParts ? [userSkillsPrefix, userParts.text].filter(Boolean).join(' ') : '';
+        const copyText = userParts
+          ? (userParts.references.length ? composeUserMessage(userCopyBase, userParts.references) : userCopyBase)
           : isAssistant && !streaming ? copyMessageWithAttachments(visibleText, attachments) : visibleText;
         const showActions = (isUser || isAssistant) && !streaming && (isUser || copyText.length > 0);
         const content = userParts?.text ?? String(message.content || '');
@@ -411,14 +414,18 @@ export default function MessageList({ messages, conversationId, storageKey, scro
         return (
           <div className={`msg ${message.role} ${isEditing ? 'is-editing' : ''}`} data-message-id={message.id} key={message.id}>
             <div className="msg-row">
-              {isUser && message.skills && message.skills.length > 0 && <div className="message-skills" aria-label="本条消息使用的技能">
-                {message.skills.map(skill => <span className="message-skill-tag" key={skill.id}><FileText size={12} aria-hidden="true" /><span>{skill.name}</span></span>)}
-              </div>}
               {isUser && !isEditing && <MessageAttachments attachments={attachments} placement="user" onImageClick={onImageClick} />}
               {showBubble && <div className={`bubble${isEditing ? ' inline-edit-bubble' : attachments.length ? ' bubble-with-attachments' : ''}`}>
                 {isEditing && userParts
                   ? <InlineMessageEditor initialText={userParts.text} attachments={attachments} disabled={editorDisabled} onCancel={onCancelEdit} onConfirm={text => onConfirmEdit(message, text)} onImageClick={onImageClick} />
-                  : <MarkdownMessage content={content || (streaming && !executionCards?.length ? '...' : '')} streaming={streaming} executionCards={executionCards} attachmentPaths={attachmentPaths} onImageClick={onImageClick} />}
+                  : isUser && message.skills && message.skills.length > 0
+                    ? <div className="user-inline-message">
+                      <span className="message-skill-inline-group" aria-label="本条消息使用的技能">
+                        {message.skills.map(skill => <span className="message-skill-inline" key={skill.id}><FileText size={12} aria-hidden="true" /><span>{skill.name}</span></span>)}
+                      </span>
+                      <span className="user-inline-message__text"><MarkdownMessage content={content || (streaming && !executionCards?.length ? '...' : '')} streaming={streaming} executionCards={executionCards} attachmentPaths={attachmentPaths} onImageClick={onImageClick} /></span>
+                    </div>
+                    : <MarkdownMessage content={content || (streaming && !executionCards?.length ? '...' : '')} streaming={streaming} executionCards={executionCards} attachmentPaths={attachmentPaths} onImageClick={onImageClick} />}
               </div>}
               {isAssistant && <MessageAttachments attachments={attachments} placement="assistant" onImageClick={onImageClick} />}
               {showActions && !isEditing && <MessageActions text={copyText} isUser={isUser} disabled={actionsDisabled} onEdit={() => onEdit(message)} onDelete={() => onDelete(message)} />}

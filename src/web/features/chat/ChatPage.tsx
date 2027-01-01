@@ -506,6 +506,8 @@ type ActiveTask = ConversationDeltaBufferState & {
   sentText: string;
   operation: Operation;
   cancelRequested: boolean;
+  done?: Promise<void>;
+  finish?: () => void;
 };
 
 const viteEnv = (import.meta as ImportMeta & { readonly env: Record<string, string | undefined> }).env;
@@ -1310,6 +1312,7 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
     if (task) {
       flushTaskDelta(task);
       task.controller.abort();
+      task.finish?.();
     }
     tasksRef.current.delete(key);
     bumpMessageEpoch(key);
@@ -1882,18 +1885,33 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
     // Keep the stream open for the server's terminal event. /stop requests
     // cancellation, but its response does not mean cleanup is done.
     releaseStreaming(key);
-    if (task.operation === 'send') {
-      setRefillByConversation(refills => ({ ...refills, [key]: { text: task.sentText, key: (refills[key]?.key || 0) + 1 } }));
-    }
   }
 
   async function send(text: string, skills: MessageSkillRef[] = []) {
     let targetKey = currentRef.current || EMPTY_CONVERSATION_KEY;
     let conversationId = conversationIdForKey(targetKey);
-    const targetMessages = messagesByConversation[targetKey] || [];
-    if (tasksRef.current.has(targetKey) || activities[targetKey]?.status === 'streaming' || targetMessages.some(message => message.status === 'streaming')) return;
+    const activeTask = tasksRef.current.get(targetKey);
+    if (!activeTask) {
+      const targetMessages = messagesByConversation[targetKey] || [];
+      if (activities[targetKey]?.status === 'streaming' || targetMessages.some(message => message.status === 'streaming')) return;
+    }
     // Snapshot before asynchronous conversation creation; selector changes apply to the next send.
     const effort = reasoningEffort();
+    const requestedKey = targetKey;
+    const attachments = pendingByConversation[requestedKey] || pendingByConversation[currentRef.current || EMPTY_CONVERSATION_KEY] || pending;
+    setPendingByConversation(cache => ({ ...cache, [requestedKey]: [] }));
+    if (activeTask) {
+      // Sending while the assistant is working interrupts the running reply first,
+      // then sends this message as the next turn.
+      if (!activeTask.cancelRequested) {
+        flushTaskDelta(activeTask);
+        activeTask.cancelRequested = true;
+        releaseStreaming(targetKey);
+      }
+      if (activeTask.done) await activeTask.done;
+      targetKey = resolveKey(targetKey);
+      conversationId = conversationIdForKey(targetKey);
+    }
 
     if (!conversationId) {
       const temporaryKey = `${TEMPORARY_CONVERSATION_PREFIX}${crypto.randomUUID()}`;
@@ -1904,12 +1922,12 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
     setScrollIntent('follow');
     setConversationError(targetKey, '');
     const controller = new AbortController();
-    const attachments = pendingByConversation[currentRef.current || EMPTY_CONVERSATION_KEY] || pendingByConversation[targetKey] || pending;
-    setPendingByConversation(cache => ({ ...cache, [targetKey]: [] }));
     const userText = text.trim();
     const now = new Date().toISOString();
     const tempUser: MessageDTO = { id: crypto.randomUUID(), conversation_id: conversationId || '', role: 'user', content: userText, attachments, skills: skills.length ? skills : undefined, status: 'completed', created_at: now };
     const tempAssistant: MessageDTO = { id: crypto.randomUUID(), conversation_id: conversationId || '', role: 'assistant', content: '', status: 'streaming', created_at: now };
+    let finishTask!: () => void;
+    const taskDone = new Promise<void>(resolve => { finishTask = resolve; });
     const task: ActiveTask = {
       controller,
       assistantId: tempAssistant.id,
@@ -1918,6 +1936,8 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
       cancelRequested: false,
       pendingDelta: '',
       deltaFlushHandle: null,
+      done: taskDone,
+      finish: finishTask,
     };
     tasksRef.current.set(targetKey, task);
     bumpTasks();
@@ -1969,7 +1989,6 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
       flushTaskDelta(task);
       const cancelled = task.cancelRequested || (cause instanceof DOMException && cause.name === 'AbortError');
       if (cancelled) {
-        setRefillByConversation(refills => ({ ...refills, [targetKey]: { text: userText, key: (refills[targetKey]?.key || 0) + 1 } }));
         updateMessages(targetKey, currentMessages => currentMessages.map(message => message.id === task.assistantId
           ? retainInterrupted(message)
           : message));
@@ -1992,6 +2011,7 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
         await refreshMessages(resolvedConversationId).catch(() => undefined);
         void reconcileLostTerminal(resolvedConversationId, task);
       }
+      task.finish?.();
     }
   }
 
@@ -2022,6 +2042,8 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
     const tempAssistant: MessageDTO = { id: crypto.randomUUID(), conversation_id: targetKey, role: 'assistant', content: '', status: 'streaming', created_at: now };
     const optimisticUserId = optimisticMode === 'replace' ? replacementUser.id : appendedUser.id;
     const controller = new AbortController();
+    let finishTask!: () => void;
+    const taskDone = new Promise<void>(resolve => { finishTask = resolve; });
     const task: ActiveTask = {
       controller,
       assistantId: tempAssistant.id,
@@ -2030,6 +2052,8 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
       cancelRequested: false,
       pendingDelta: '',
       deltaFlushHandle: null,
+      done: taskDone,
+      finish: finishTask,
     };
     let editAcknowledged = false;
 
@@ -2113,6 +2137,7 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
       if (editAcknowledged) await refreshMessages(targetKey).catch(() => undefined);
       else if (viewingHistory) await loadLatest(targetKey).catch(() => undefined);
       void reconcileLostTerminal(targetKey, task);
+      task.finish?.();
     }
   }
 
@@ -2328,7 +2353,7 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
               conversationId={currentConversationId}
               contextUsage={contextUsage}
               onWorkspace={openWorkspace}
-              disabled={interactionBusy || Boolean(editingMessageId) || Boolean(deleteTarget)}
+              disabled={Boolean(editingMessageId) || Boolean(deleteTarget)}
               sending={Boolean(currentTask) || conversationStreaming}
               refillText={refill.text}
               refillKey={refill.key}

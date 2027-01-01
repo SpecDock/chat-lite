@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  Check, Download, FileText, Loader2, Pencil, Plus, RefreshCw, Trash2, Undo2, Upload, X,
+  Check, Download, Eye, FileText, Loader2, Pencil, Plus, RefreshCw, Trash2, Undo2, Upload, X,
 } from 'lucide-react';
 import { api } from '../../shared/api/client';
 import type { SkillDTO, SkillPayload } from '../../shared/types';
@@ -22,6 +22,15 @@ function sourceLabel(skill: SkillDTO) {
   if (skill.source === 'builtin') return '内置';
   if (skill.source === 'github') return skill.githubRepo ? `GitHub · ${skill.githubRepo}` : 'GitHub';
   return skill.owned ? '我的' : '用户贡献';
+}
+
+function formatSkillTime(value?: string) {
+  if (!value) return '';
+  const time = Date.parse(value);
+  if (!Number.isFinite(time)) return value;
+  const date = new Date(time);
+  const pad = (part: number) => String(part).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 function SkillIcon({ size = 18 }: { size?: number }) {
@@ -224,6 +233,86 @@ function SkillPublishDialog({ candidates, onClose, onSubmit }: {
   );
 }
 
+function SkillDetailDialog({ initial, onClose }: { initial: SkillDTO; onClose: () => void }) {
+  const [skill, setSkill] = useState<SkillDTO>(initial);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const titleId = 'skill-detail-title';
+
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    api.skillDetail(initial.id).then(result => {
+      if (!alive) return;
+      setSkill({ ...initial, ...result.skill });
+      setError('');
+    }).catch(cause => {
+      if (!alive) return;
+      setError(cause instanceof Error ? cause.message : '技能详情读取失败');
+    }).finally(() => {
+      if (alive) setLoading(false);
+    });
+    return () => { alive = false; };
+  }, [initial.id]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => document.removeEventListener('keydown', onKeyDown, true);
+  }, [onClose]);
+
+  const instructions = skill.instructions || '';
+  return createPortal(
+    <div className="skill-modal-backdrop" role="presentation" onPointerDown={event => { if (event.target === event.currentTarget) onClose(); }}>
+      <div className="skill-modal skill-modal--detail" role="dialog" aria-modal="true" aria-labelledby={titleId} onPointerDown={event => event.stopPropagation()}>
+        <header className="skill-modal__head">
+          <h2 id={titleId}>{skill.name}</h2>
+          <button type="button" className="skill-modal__close" onClick={onClose} aria-label="关闭"><X size={18} /></button>
+        </header>
+        <div className="skill-modal__body skill-detail">
+          <div className="skill-detail__tags">
+            <span className={`skill-tag skill-tag--${skill.source}`}>{sourceLabel(skill)}</span>
+            {skill.builtin && <span className="skill-tag">内置</span>}
+            {skill.owned && skill.source === 'user' && <span className="skill-tag skill-tag--user">我的</span>}
+            {skill.installed && <span className="skill-tag">{skill.enabled ? '已启用' : '已停用'}</span>}
+            {skill.published && <span className="skill-tag">已发布到市场</span>}
+          </div>
+          {error && <p className="skill-form-error" role="alert">{error}</p>}
+          <section className="skill-detail__section">
+            <h3>描述</h3>
+            <p>{skill.description || '暂无描述'}</p>
+          </section>
+          <section className="skill-detail__section">
+            <h3>指令</h3>
+            {loading && !instructions
+              ? <p className="skill-detail__loading"><Loader2 size={14} className="skill-spin" aria-hidden="true" /> 正在读取技能详情…</p>
+              : <pre className="skill-detail__instructions">{instructions || '该技能暂无指令内容。'}</pre>}
+          </section>
+          <section className="skill-detail__section">
+            <h3>信息</h3>
+            <dl className="skill-detail__meta">
+              <div><dt>技能标识</dt><dd><code>{skill.id}</code></dd></div>
+              {skill.githubRepo && <div><dt>GitHub 仓库</dt><dd>{skill.githubRepo}{skill.githubStars ? ` · ★ ${skill.githubStars}` : ''}</dd></div>}
+              {skill.source === 'user' && <div><dt>贡献者</dt><dd>{skill.authorName || '匿名'}</dd></div>}
+              {skill.updatedAt && <div><dt>最近更新</dt><dd>{formatSkillTime(skill.updatedAt)}</dd></div>}
+            </dl>
+          </section>
+        </div>
+        <footer className="skill-modal__foot">
+          <button type="button" className="skill-btn" onClick={onClose}>关闭</button>
+        </footer>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 export default function SkillsPanel() {
   const [tab, setTab] = useState<SkillsTab>('market');
   const [data, setData] = useState<SkillPayload | null>(null);
@@ -231,6 +320,7 @@ export default function SkillsPanel() {
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [dialog, setDialog] = useState<DialogState>(null);
+  const [detailSkill, setDetailSkill] = useState<SkillDTO | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const noticeTimer = useRef<number | null>(null);
@@ -297,6 +387,7 @@ export default function SkillsPanel() {
       </div>
       {(data?.marketGithub || []).length === 0 ? <p className="skill-empty">暂无 GitHub 技能，后台同步完成后会自动出现。</p> : <div className="skill-list">
         {data?.marketGithub.map(skill => <SkillRow key={skill.id} skill={skill} meta={<span className="skill-meta">{skill.githubStars ? `★ ${skill.githubStars}` : ''}</span>}>
+          <button type="button" className="skill-btn skill-btn--sm skill-btn--ghost" onClick={() => setDetailSkill(skill)}><Eye size={13} aria-hidden="true" />详情</button>
           {skill.installed
             ? <span className="skill-installed-flag"><Check size={13} aria-hidden="true" />已安装</span>
             : <button type="button" className="skill-btn skill-btn--primary skill-btn--sm" disabled={busyId === skill.id} onClick={() => { void install(skill); }}>{busyId === skill.id ? <Loader2 size={13} className="skill-spin" aria-hidden="true" /> : <Download size={13} aria-hidden="true" />}安装</button>}
@@ -314,6 +405,7 @@ export default function SkillsPanel() {
           skill={skill}
           meta={<span className="skill-meta">贡献者：{skill.authorName || '匿名'}{skill.owned ? ' · 我发布的' : ''}</span>}
         >
+          <button type="button" className="skill-btn skill-btn--sm skill-btn--ghost" onClick={() => setDetailSkill(skill)}><Eye size={13} aria-hidden="true" />详情</button>
           {skill.installed
             ? <span className="skill-installed-flag"><Check size={13} aria-hidden="true" />已安装</span>
             : <button type="button" className="skill-btn skill-btn--primary skill-btn--sm" disabled={busyId === skill.id} onClick={() => { void install(skill); }}>{busyId === skill.id ? <Loader2 size={13} className="skill-spin" aria-hidden="true" /> : <Download size={13} aria-hidden="true" />}安装</button>}
@@ -325,12 +417,17 @@ export default function SkillsPanel() {
   const renderInstalled = () => (data?.installed || []).length === 0
     ? <p className="skill-empty">还没有安装任何技能，去「技能市场」看看吧。</p>
     : <div className="skill-list">
-      {data?.installed.map(skill => <SkillRow key={skill.id} skill={skill} meta={skill.builtin ? <span className="skill-meta">默认安装，可停用但不能删除</span> : undefined}>
-        <label className="skill-switch" title={skill.enabled ? '点击停用' : '点击启用'}>
-          <input type="checkbox" checked={skill.enabled} disabled={busyId === skill.id} onChange={() => { void toggleEnabled(skill); }} aria-label={`${skill.enabled ? '停用' : '启用'} ${skill.name}`} />
-          <span aria-hidden="true" />
-        </label>
-        {!skill.builtin && <button type="button" className="skill-btn skill-btn--sm skill-btn--ghost" disabled={busyId === skill.id} onClick={() => { void uninstall(skill); }}>卸载</button>}
+      {data?.installed.map(skill => <SkillRow key={skill.id} skill={skill} meta={skill.builtin ? <span className="skill-meta">内置 · 默认启用，不可停用或删除</span> : undefined}>
+        <button type="button" className="skill-btn skill-btn--sm skill-btn--ghost" onClick={() => setDetailSkill(skill)}><Eye size={13} aria-hidden="true" />详情</button>
+        {skill.builtin
+          ? <span className="skill-installed-flag"><Check size={13} aria-hidden="true" />已启用</span>
+          : <>
+            <label className="skill-switch" title={skill.enabled ? '点击停用' : '点击启用'}>
+              <input type="checkbox" checked={skill.enabled} disabled={busyId === skill.id} onChange={() => { void toggleEnabled(skill); }} aria-label={`${skill.enabled ? '停用' : '启用'} ${skill.name}`} />
+              <span aria-hidden="true" />
+            </label>
+            <button type="button" className="skill-btn skill-btn--sm skill-btn--ghost" disabled={busyId === skill.id} onClick={() => { void uninstall(skill); }}>卸载</button>
+          </>}
       </SkillRow>)}
     </div>;
 
@@ -342,6 +439,7 @@ export default function SkillsPanel() {
         skill={skill}
         meta={<>{skill.published && <span className="skill-meta skill-meta--ok"><Check size={12} aria-hidden="true" />已发布 · 贡献者：{skill.authorName || '匿名'}</span>}{!skill.installed && <span className="skill-meta">未安装</span>}</>}
       >
+        <button type="button" className="skill-btn skill-btn--sm skill-btn--ghost" onClick={() => setDetailSkill(skill)}><Eye size={13} aria-hidden="true" />详情</button>
         <button type="button" className="skill-btn skill-btn--sm skill-btn--ghost" disabled={busyId === skill.id} onClick={() => setDialog({ type: 'edit', skill })}><Pencil size={13} aria-hidden="true" />编辑</button>
         {skill.published
           ? <button type="button" className="skill-btn skill-btn--sm skill-btn--ghost" disabled={busyId === skill.id} onClick={() => { void unpublish(skill); }}><Undo2 size={13} aria-hidden="true" />撤回</button>
@@ -393,5 +491,6 @@ export default function SkillsPanel() {
       await refresh(true);
       setNotice('已发布到技能市场');
     }} />}
+    {detailSkill && <SkillDetailDialog initial={detailSkill} onClose={() => setDetailSkill(null)} />}
   </div>;
 }

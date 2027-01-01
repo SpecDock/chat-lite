@@ -497,7 +497,7 @@ export default function MessageInput({ disabled, sending, refillText, refillKey,
     }
     if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
       if (event.shiftKey) { event.preventDefault(); insertPlainText('\n'); return; }
-      if (!sending) { event.preventDefault(); event.currentTarget.closest('form')?.requestSubmit(); }
+      if (!sending || hasContent) { event.preventDefault(); event.currentTarget.closest('form')?.requestSubmit(); }
     }
   };
 
@@ -629,9 +629,12 @@ export default function MessageInput({ disabled, sending, refillText, refillKey,
     Array.from(files).forEach(file => void onImage(file));
   };
   const submit = () => {
-    if (sending) { onCancel?.(); return; }
     const v = plainText.trim();
-    if (v || pending.length) {
+    const hasSubmitContent = Boolean(v || pending.length);
+    // While the assistant is working: empty input + click cancels; with text the
+    // parent interrupts the current reply and sends this message as the next turn.
+    if (sending && !hasSubmitContent) { onCancel?.(); return; }
+    if (hasSubmitContent) {
       onSend(v, selectedSkills);
       setPlainText('');
       setSelectedSkills([]);
@@ -667,7 +670,7 @@ export default function MessageInput({ disabled, sending, refillText, refillKey,
       <div
         ref={editorRef}
         className="prompt-card__field chat-prompt prompt-editor"
-        contentEditable={!(disabled && !sending)}
+        contentEditable={!disabled}
         suppressContentEditableWarning
         role="textbox"
         aria-multiline="true"
@@ -681,7 +684,7 @@ export default function MessageInput({ disabled, sending, refillText, refillKey,
       <div className="prompt-card__toolbar">
         <div className="chat-composer__tools">
           <ComposerPlusMenu
-            disabled={disabled && !sending}
+            disabled={disabled}
             skills={skills}
             selectedSkillIds={selectedSkills.map(skill => skill.id)}
             onFile={onImage}
@@ -693,7 +696,15 @@ export default function MessageInput({ disabled, sending, refillText, refillKey,
         <div className="chat-composer__actions">
           <ContextUsageIndicator key={conversationId} usage={contextUsage} />
           <ReasoningEffortSelect />
-          <button className={sending ? 'send-button sending' : 'send-button'} type="submit" disabled={!sending && (disabled || !hasContent)} aria-label={sending ? '取消生成' : '发送消息'}>{sending ? <><span className="send-spinner" aria-hidden="true" />取消</> : '发送'}</button>
+          {(() => {
+            const showCancel = Boolean(sending) && !hasContent;
+            return <button
+              className={showCancel ? 'send-button sending' : 'send-button'}
+              type="submit"
+              disabled={disabled || (!showCancel && !hasContent)}
+              aria-label={showCancel ? '取消生成' : '发送消息'}
+            >{showCancel ? <><span className="send-spinner" aria-hidden="true" />取消</> : '发送'}</button>;
+          })()}
         </div>
       </div>
     </div>
