@@ -96,13 +96,10 @@
 .theme-banner--error { background: color-mix(in srgb, var(--error) 12%, var(--canvas)); color: var(--error-text); }
 .theme-banner--ok { background: color-mix(in srgb, var(--success) 15%, var(--canvas)); color: color-mix(in srgb, var(--success) 60%, var(--ink)); }
 
+/* Scroll is handled by the shared settings content area so every tab has the
+   same full-height scrollbar as the personalization tab. */
 .themes-body {
-  min-height: 320px;
-  max-height: min(58vh, 580px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding-right: 4px;
-  scrollbar-width: thin;
+  min-height: 0;
 }
 
 .theme-group + .theme-group { margin-top: 18px; }

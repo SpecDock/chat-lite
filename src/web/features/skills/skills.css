@@ -76,13 +76,10 @@
   color: var(--primary-fg);
 }
 
+/* Scroll is handled by the shared settings content area so every tab has the
+   same full-height scrollbar as the personalization tab. */
 .skills-panel__body {
-  min-height: 320px;
-  max-height: min(56vh, 560px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding-right: 4px;
-  scrollbar-width: thin;
+  min-height: 0;
 }
 
 .skill-section + .skill-section { margin-top: 18px; }
