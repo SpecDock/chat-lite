@@ -13,8 +13,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"chatlite/internal/infrastructure/authsec"
 	"chatlite/config"
+	"chatlite/internal/infrastructure/authsec"
 	"chatlite/internal/platform/httpx"
 	"chatlite/internal/platform/idgen"
 )
@@ -33,6 +33,7 @@ type userDTO struct {
 	Email     string  `json:"email"`
 	CreatedAt string  `json:"created_at,omitempty"`
 	AvatarURL *string `json:"avatar_url"`
+	IsAdmin   bool    `json:"is_admin"`
 }
 
 type captcha struct {
@@ -259,8 +260,9 @@ func assertInvite(code string) error {
 func (a *App) userDTO(r *http.Request, userID, email string) (userDTO, error) {
 	var created string
 	var avatar *string
-	err := a.Pool.QueryRow(r.Context(), `SELECT created_at, avatar_attachment_id FROM users WHERE id=$1`, userID).Scan(&created, &avatar)
-	dto := userDTO{ID: userID, Email: email}
+	var isAdmin bool
+	err := a.Pool.QueryRow(r.Context(), `SELECT created_at, avatar_attachment_id, is_admin FROM users WHERE id=$1`, userID).Scan(&created, &avatar, &isAdmin)
+	dto := userDTO{ID: userID, Email: email, IsAdmin: isAdmin}
 	if err == nil {
 		dto.CreatedAt = created
 		if avatar != nil && *avatar != "" {
@@ -482,5 +484,3 @@ func parseTime(value string) time.Time {
 	}
 	return t
 }
-
-

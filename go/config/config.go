@@ -23,11 +23,23 @@ type File struct {
 	RAG       RAG       `yaml:"rag"`
 	MinIO     MinIO     `yaml:"minio"`
 	Skills    Skills    `yaml:"skills"`
+	Monitor   Monitor   `yaml:"monitor"`
 }
 
 type Skills struct {
 	GitHubToken string `yaml:"github_token"`
 	GitHubQuery string `yaml:"github_query"`
+}
+
+type MonitorNode struct {
+	ID   string `yaml:"id"`
+	Name string `yaml:"name"`
+	URL  string `yaml:"url"`
+}
+
+type Monitor struct {
+	Token string        `yaml:"token"`
+	Nodes []MonitorNode `yaml:"nodes"`
 }
 
 type Server struct {

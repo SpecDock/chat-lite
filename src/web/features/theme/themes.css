@@ -74,6 +74,16 @@
 .theme-btn:focus-visible { outline: 2px solid var(--primary-active); outline-offset: 1px; }
 .theme-btn:disabled { opacity: 0.55; cursor: not-allowed; }
 .theme-btn--sm { min-height: 28px; padding: 0 10px; font-size: 12px; border-radius: 8px; }
+.theme-btn--revoke {
+  border-color: color-mix(in srgb, var(--error) 30%, var(--hairline));
+  background: transparent;
+  color: var(--error-text);
+}
+.theme-btn--revoke:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--error) 45%, var(--hairline));
+  background: color-mix(in srgb, var(--error) 10%, transparent);
+  color: var(--error-text);
+}
 .theme-btn--primary {
   border-color: var(--primary);
   background: var(--primary);

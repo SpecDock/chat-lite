@@ -548,6 +548,34 @@ func Unpublish(ctx context.Context, pool *pgxpool.Pool, userID, id string) error
 	return nil
 }
 
+// UnpublishByAdmin 由管理员将他人发布的技能从技能市场下架。
+// 只修改发布状态，不删除技能、不解除作者或用户的安装引用。
+func UnpublishByAdmin(ctx context.Context, pool *pgxpool.Pool, id string) error {
+	var source string
+	err := pool.QueryRow(ctx, `SELECT source FROM skills WHERE id=$1`, id).Scan(&source)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if source == "builtin" {
+		return ErrBuiltin
+	}
+	if source != "user" {
+		return ErrForbidden
+	}
+	tag, err := pool.Exec(ctx, `UPDATE skills SET published=FALSE, published_at=NULL, updated_at=$1
+		WHERE id=$2 AND source='user'`, idgen.NowISO(), id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // ListForUser 汇总市场、已安装、我的三个视图。
 func ListForUser(ctx context.Context, pool *pgxpool.Pool, userID string) (Payload, error) {
 	out := Payload{MarketGitHub: []Item{}, MarketContributed: []Item{}, Installed: []Item{}, Mine: []Item{}}

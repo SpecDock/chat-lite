@@ -456,6 +456,31 @@ func UnpublishTheme(ctx context.Context, pool *pgxpool.Pool, userID, id string) 
 	return nil
 }
 
+// UnpublishThemeByAdmin 由管理员将他人发布的主题从主题市场下架。
+// 只修改发布状态，不删除主题、不改归属，也不影响作者自己的主题与已安装用户的使用。
+func UnpublishThemeByAdmin(ctx context.Context, pool *pgxpool.Pool, id string) error {
+	var source string
+	err := pool.QueryRow(ctx, `SELECT source FROM themes WHERE id=$1`, id).Scan(&source)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if source == "builtin" {
+		return ErrBuiltin
+	}
+	tag, err := pool.Exec(ctx, `UPDATE themes SET published=FALSE, published_at=NULL, updated_at=$1
+		WHERE id=$2 AND source='user'`, idgen.NowISO(), id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // ListForAgent 返回当前用户可编辑/查看的主题及 tokens，供主题工具查询。
 func ListForAgent(ctx context.Context, pool *pgxpool.Pool, userID string) ([]Item, error) {
 	payload, err := ListForUser(ctx, pool, userID)

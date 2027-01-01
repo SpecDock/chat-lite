@@ -396,7 +396,7 @@ function ThemeDeleteDialog({ theme, onClose, onDone }: { theme: ThemeDTO; onClos
   );
 }
 
-export default function ThemesPanel() {
+export default function ThemesPanel({ isAdmin = false }: { isAdmin?: boolean }) {
   const [tab, setTab] = useState<ThemeTab>('mine');
   const [data, setData] = useState<ThemePayload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -483,6 +483,7 @@ export default function ThemesPanel() {
 
   const apply = (theme: ThemeDTO) => run(theme.id, () => api.applyTheme(theme.id), `已应用主题「${theme.name}」`);
   const install = (theme: ThemeDTO) => run(theme.id, () => api.applyTheme(theme.id), `已安装主题「${theme.name}」`);
+  const adminUnpublish = (theme: ThemeDTO) => run(theme.id, () => api.adminUnpublishTheme(theme.id), `已从主题市场下架「${theme.name}」`);
 
   const removeApplied = async (theme: ThemeDTO) => {
     setMenu(null);
@@ -569,6 +570,14 @@ export default function ThemesPanel() {
         <span className="theme-card__sub">贡献者：{theme.authorName || '匿名'}{theme.owned ? ' · 我的' : ''}</span>
       </div>
       <div className="theme-card__right">
+        {isAdmin && !theme.owned && <button
+          type="button"
+          className="theme-btn theme-btn--sm theme-btn--revoke"
+          disabled={busyId === theme.id}
+          title="从主题市场下架，不影响作者自己的主题"
+          aria-label={`下架主题 ${theme.name}`}
+          onClick={() => { if (window.confirm(`确定将「${theme.name}」从主题市场下架吗？作者自己的主题不会受影响。`)) void adminUnpublish(theme); }}
+        >下架</button>}
         {theme.active
           ? <span className="theme-active-flag">使用中</span>
           : <button

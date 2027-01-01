@@ -1,7 +1,7 @@
 export type Role = 'user' | 'assistant' | 'system' | 'tool';
 export type MessageStatus = 'streaming' | 'completed' | 'interrupted' | 'error';
 
-export interface UserDTO { id: string; email: string; created_at?: string; avatar_url?: string | null }
+export interface UserDTO { id: string; email: string; created_at?: string; avatar_url?: string | null; is_admin?: boolean }
 export interface PersonalizationDTO {
   assistant_name: string;
   user_nickname: string;
@@ -126,4 +126,38 @@ export interface ThemePayload {
   market: ThemeDTO[];
   activeThemeId: string;
   activeTheme: ThemeDTO;
+}
+
+export interface MonitorCPU { usagePercent: number; cores: number; load1: number }
+export interface MonitorMemory { total: number; used: number; available: number; usagePercent: number; swapTotal: number; swapUsed: number }
+export interface MonitorDisk { total: number; used: number; available: number; usagePercent: number }
+export interface MonitorNetwork { interface: string; rxBytesPerSec: number; txBytesPerSec: number; rxTotal: number; txTotal: number }
+export interface MonitorSandbox { running: number; stopped: number; abnormal: number; total: number; concurrencyLimit: number; cpuPercent: number; memoryBytes: number }
+export interface MonitorSnapshot {
+  name: string;
+  hostname: string;
+  collectedAt: string;
+  cpu: MonitorCPU;
+  memory: MonitorMemory;
+  disk: MonitorDisk;
+  network: MonitorNetwork;
+  sandbox: MonitorSandbox;
+}
+export interface MonitorServer {
+  id: string;
+  name: string;
+  url: string;
+  online: boolean;
+  error?: string;
+  snapshot?: MonitorSnapshot;
+  updatedAt?: string;
+}
+export interface MonitorTokenRankingItem { userId: string; email: string; totalTokens: number; promptTokens: number; completionTokens: number; requests: number }
+export interface MonitorImageRankingItem { userId: string; email: string; totalImages: number }
+export interface MonitorPayload {
+  servers: MonitorServer[];
+  tokenRanking: MonitorTokenRankingItem[];
+  imageRanking: MonitorImageRankingItem[];
+  summary: { userCount: number; totalTokens: number; totalImages: number };
+  collectedAt: string;
 }

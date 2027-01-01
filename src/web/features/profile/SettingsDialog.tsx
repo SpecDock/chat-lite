@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Cloud, LogOut, Palette, Puzzle, SlidersHorizontal, UserRound, X } from 'lucide-react';
+import { Activity, Cloud, LogOut, Palette, Puzzle, SlidersHorizontal, UserRound, X } from 'lucide-react';
 import { api } from '../../shared/api/client';
 import type { PersonalizationDTO, UserDTO } from '../../shared/types';
 import CloudFilesDialog from './CloudFilesDialog';
 import SkillsPanel from '../skills/SkillsPanel';
 import ThemesPanel from '../theme/ThemesPanel';
+import AdminMonitorPanel from '../admin/AdminMonitorPanel';
 import './profile-surfaces.css';
 
-type Tab = 'personal' | 'account' | 'files' | 'skills' | 'themes' | 'logout';
+type Tab = 'personal' | 'account' | 'files' | 'skills' | 'themes' | 'monitor' | 'logout';
 
 const EMPTY_PREFS: PersonalizationDTO = { assistant_name: '', user_nickname: '', reply_style: '', instructions: '', persona: '' };
 const REPLY_STYLES = [
@@ -198,6 +199,7 @@ export default function SettingsDialog({ user, onUserChange, onLogout, onClose, 
             <button type="button" className={tab === 'files' ? 'is-active' : ''} onClick={() => setTab('files')}><Cloud size={16} aria-hidden="true" />云文件</button>
             <button type="button" className={tab === 'skills' ? 'is-active' : ''} onClick={() => setTab('skills')}><Puzzle size={16} aria-hidden="true" />技能</button>
             <button type="button" className={tab === 'themes' ? 'is-active' : ''} onClick={() => setTab('themes')}><Palette size={16} aria-hidden="true" />主题</button>
+            {user.is_admin && <button type="button" className={tab === 'monitor' ? 'is-active' : ''} onClick={() => setTab('monitor')}><Activity size={16} aria-hidden="true" />监控</button>}
             <button type="button" className={`settings-dialog__logout${tab === 'logout' ? ' is-active' : ''}`} onClick={() => setTab('logout')}><LogOut size={16} aria-hidden="true" />退出登录</button>
           </nav>
           <div className="settings-dialog__content">
@@ -273,7 +275,7 @@ export default function SettingsDialog({ user, onUserChange, onLogout, onClose, 
                   <button type="submit" disabled={passwordBusy || passwordCodeSending || passwordMismatch}>{passwordBusy ? '修改中' : '提交'}</button>
                 </form>
               </section>
-            </div> : tab === 'files' ? <CloudFilesDialog /> : tab === 'skills' ? <SkillsPanel /> : tab === 'themes' ? <ThemesPanel /> : <div className="logout-confirm">
+            </div> : tab === 'files' ? <CloudFilesDialog /> : tab === 'skills' ? <SkillsPanel isAdmin={Boolean(user.is_admin)} /> : tab === 'themes' ? <ThemesPanel isAdmin={Boolean(user.is_admin)} /> : tab === 'monitor' ? <AdminMonitorPanel currentEmail={user.email} /> : <div className="logout-confirm">
               <p>确定退出当前账号吗？你的会话工作区和文件会保留。</p>
               {logoutMsg && <div className="error" role="alert">{logoutMsg}</div>}
               <div className="logout-confirm__actions"><button type="button" className="secondary" onClick={() => setTab('personal')} disabled={logoutBusy}>取消</button><button type="button" className="danger-button" onClick={() => { void submitLogout(); }} disabled={logoutBusy}>{logoutBusy ? '退出中' : '确认退出'}</button></div>

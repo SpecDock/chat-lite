@@ -82,3 +82,13 @@ rag:
 skills:
   github_token: ${GITHUB_TOKEN}
   github_query: ${SKILLS_GITHUB_QUERY}
+
+monitor:
+  token: ${MONITOR_TOKEN}
+  nodes:
+    - id: "47"
+      name: "47 主节点"
+      url: "http://10.253.74.1:9105/metrics"
+    - id: "182"
+      name: "182 计算节点"
+      url: "http://10.253.74.2:9105/metrics"

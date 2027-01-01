@@ -1,4 +1,4 @@
-import type { AttachmentDTO, ContextUsage, ConversationDTO, ExecutionCardDTO, MessageDTO, PersonalizationDTO, SearchMessagesResponseDTO, SkillDTO, SkillPayload, ThemeDTO, ThemePayload, UsageDTO, UserDTO, WorkspaceFilesDTO } from '../types';
+import type { AttachmentDTO, ContextUsage, ConversationDTO, ExecutionCardDTO, MessageDTO, MonitorPayload, PersonalizationDTO, SearchMessagesResponseDTO, SkillDTO, SkillPayload, ThemeDTO, ThemePayload, UsageDTO, UserDTO, WorkspaceFilesDTO } from '../types';
 
 async function parse<T>(res: Response): Promise<T> {
   const data = await res.json().catch(() => ({}));
@@ -113,7 +113,10 @@ export const api = {
   applyTheme: (id: string) => fetch(`/api/themes/${encodeURIComponent(id)}/apply`, { method: 'POST', credentials: 'include' }).then(r => parse<{ ok: boolean }>(r)),
   removeAppliedTheme: (id: string) => fetch(`/api/themes/${encodeURIComponent(id)}/apply`, { method: 'DELETE', credentials: 'include' }).then(r => parse<{ ok: boolean }>(r)),
   publishTheme: (id: string, authorName: string) => fetch(`/api/themes/${encodeURIComponent(id)}/publish`, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ authorName }) }).then(r => parse<{ ok: boolean }>(r)),
-  unpublishTheme: (id: string) => fetch(`/api/themes/${encodeURIComponent(id)}/unpublish`, { method: 'POST', credentials: 'include' }).then(r => parse<{ ok: boolean }>(r))
+  unpublishTheme: (id: string) => fetch(`/api/themes/${encodeURIComponent(id)}/unpublish`, { method: 'POST', credentials: 'include' }).then(r => parse<{ ok: boolean }>(r)),
+  adminMonitor: (signal?: AbortSignal) => fetch('/api/admin/monitor', { credentials: 'include', cache: 'no-store', signal }).then(r => parse<MonitorPayload>(r)),
+  adminUnpublishTheme: (id: string) => fetch(`/api/admin/themes/${encodeURIComponent(id)}/unpublish`, { method: 'POST', credentials: 'include' }).then(r => parse<{ ok: boolean }>(r)),
+  adminUnpublishSkill: (id: string) => fetch(`/api/admin/skills/${encodeURIComponent(id)}/unpublish`, { method: 'POST', credentials: 'include' }).then(r => parse<{ ok: boolean }>(r))
 };
 
 export type ChatStreamData = Partial<ExecutionCardDTO> & {

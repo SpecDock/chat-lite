@@ -313,7 +313,7 @@ function SkillDetailDialog({ initial, onClose }: { initial: SkillDTO; onClose: (
   );
 }
 
-export default function SkillsPanel() {
+export default function SkillsPanel({ isAdmin = false }: { isAdmin?: boolean }) {
   const [tab, setTab] = useState<SkillsTab>('market');
   const [data, setData] = useState<SkillPayload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -371,6 +371,10 @@ export default function SkillsPanel() {
   const install = (skill: SkillDTO) => run(skill.id, () => api.installSkill(skill.id), '已安装');
   const uninstall = (skill: SkillDTO) => run(skill.id, () => api.uninstallSkill(skill.id), '已卸载');
   const unpublish = (skill: SkillDTO) => run(skill.id, () => api.unpublishSkill(skill.id), '已从市场撤回');
+  const adminUnpublish = (skill: SkillDTO) => {
+    if (!window.confirm(`确定将「${skill.name}」从技能市场下架吗？作者自己的技能和已安装用户不会受影响。`)) return;
+    void run(skill.id, () => api.adminUnpublishSkill(skill.id), '已从技能市场下架');
+  };
   const removeMine = (skill: SkillDTO) => {
     setConfirmDeleteId(null);
     void run(skill.id, () => api.deleteSkill(skill.id), '已删除');
@@ -405,6 +409,7 @@ export default function SkillsPanel() {
           skill={skill}
           meta={<span className="skill-meta">贡献者：{skill.authorName || '匿名'}{skill.owned ? ' · 我发布的' : ''}</span>}
         >
+          {isAdmin && !skill.owned && <button type="button" className="skill-btn skill-btn--sm skill-btn--danger" disabled={busyId === skill.id} title="从技能市场下架，不影响作者自己的技能" onClick={() => adminUnpublish(skill)}><Undo2 size={13} aria-hidden="true" />下架</button>}
           <button type="button" className="skill-btn skill-btn--sm skill-btn--ghost" onClick={() => setDetailSkill(skill)}><Eye size={13} aria-hidden="true" />详情</button>
           {skill.installed
             ? <span className="skill-installed-flag"><Check size={13} aria-hidden="true" />已安装</span>
