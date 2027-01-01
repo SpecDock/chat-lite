@@ -1,5 +1,5 @@
 .studio .studio-prompt-card {
-  background: linear-gradient(180deg, #fffdf9, var(--canvas));
+  background: linear-gradient(180deg, var(--surface-raised), var(--canvas));
   box-shadow: 0 1px 2px rgba(44, 31, 20, 0.05), 0 8px 22px rgba(44, 31, 20, 0.07);
   transition: border-color 130ms ease;
 }
@@ -89,7 +89,7 @@
 
 .studio-loader .studio-loader__track {
   border-radius: var(--radius-md);
-  background: linear-gradient(135deg, rgba(204, 120, 92, 0.11), var(--cache-soft));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--t-primary) 11%, transparent), var(--cache-soft));
   box-shadow: inset 0 0 0 1px var(--hairline);
 }
 
@@ -123,7 +123,7 @@
 .studio-detail[role="presentation"] { background-color: rgba(24, 23, 21, 0.52); }
 
 .studio-detail .studio-detail__panel {
-  background: linear-gradient(165deg, #fffdf9, var(--canvas) 54%);
+  background: linear-gradient(165deg, var(--surface-raised), var(--canvas) 54%);
   box-shadow: inset 0 0 0 1px var(--hairline), 0 24px 68px rgba(24, 23, 21, 0.22);
 }
 
@@ -168,7 +168,7 @@
   border: 0;
   border-radius: 999px;
   background: rgba(24, 23, 21, 0.84);
-  color: #fff;
+  color: var(--primary-fg);
   font-size: 12px;
   font-weight: 650;
   line-height: 1;
@@ -235,7 +235,7 @@
 }
 .studio .studio-delete.is-confirming,
 .studio-detail .studio-delete.is-confirming {
-  background-color: #a93434;
+  background-color: var(--error-text);
 }
 
 /* Generating animation: rotating warm halo, dual rings, orb, floating sparks and a light sweep */
@@ -250,7 +250,7 @@
   gap: 10px;
   padding: 16px;
   background:
-    radial-gradient(120% 90% at 50% 42%, #fffaf4 0%, #f8efe5 52%, #f1e4d6 100%);
+    radial-gradient(120% 90% at 50% 42%, var(--surface-raised) 0%, var(--surface-soft) 52%, var(--surface-soft) 100%);
   isolation: isolate;
 }
 .studio-loader::before {
@@ -259,7 +259,7 @@
   inset: -25%;
   z-index: -2;
   background:
-    radial-gradient(circle at 30% 32%, rgba(204, 120, 92, 0.30), transparent 52%),
+    radial-gradient(circle at 30% 32%, color-mix(in srgb, var(--t-primary) 30%, transparent), transparent 52%),
     radial-gradient(circle at 72% 66%, rgba(240, 176, 116, 0.32), transparent 54%),
     radial-gradient(circle at 58% 24%, rgba(150, 122, 110, 0.14), transparent 48%);
   filter: blur(4px);
@@ -270,7 +270,7 @@
   position: absolute;
   inset: -40% -60%;
   z-index: -1;
-  background: linear-gradient(112deg, transparent 36%, rgba(255, 255, 255, 0.55) 50%, transparent 64%);
+  background: linear-gradient(112deg, transparent 36%, color-mix(in srgb, var(--t-raised) 55%, transparent) 50%, transparent 64%);
   transform: translateX(-100%);
   animation: studio-loader-sweep 2.8s cubic-bezier(0.45, 0, 0.2, 1) infinite;
   pointer-events: none;
@@ -286,7 +286,7 @@
   position: absolute;
   inset: -13px;
   border-radius: 50%;
-  background: conic-gradient(from 0deg, rgba(204, 120, 92, 0), rgba(204, 120, 92, 0.55) 28%, rgba(244, 190, 140, 0.9) 52%, rgba(204, 120, 92, 0.35) 74%, rgba(204, 120, 92, 0));
+  background: conic-gradient(from 0deg, color-mix(in srgb, var(--t-primary) 0%, transparent), color-mix(in srgb, var(--t-primary) 55%, transparent) 28%, rgba(244, 190, 140, 0.9) 52%, color-mix(in srgb, var(--t-primary) 35%, transparent) 74%, color-mix(in srgb, var(--t-primary) 0%, transparent));
   filter: blur(9px);
   opacity: 0.85;
   animation: studio-loader-spin 4.2s linear infinite;
@@ -297,15 +297,15 @@
 }
 .studio-loader__ring--outer {
   inset: 0;
-  background: conic-gradient(from 210deg, rgba(204, 120, 92, 0.05), rgba(204, 120, 92, 0.95) 48%, rgba(246, 196, 146, 0.95) 62%, rgba(204, 120, 92, 0.05) 88%);
+  background: conic-gradient(from 210deg, color-mix(in srgb, var(--t-primary) 5%, transparent), color-mix(in srgb, var(--t-primary) 95%, transparent) 48%, rgba(246, 196, 146, 0.95) 62%, color-mix(in srgb, var(--t-primary) 5%, transparent) 88%);
   -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
   mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
   animation: studio-loader-spin 2.3s linear infinite;
 }
 .studio-loader__ring--inner {
   inset: 15px;
-  border: 2px solid rgba(204, 120, 92, 0.16);
-  border-top-color: rgba(204, 120, 92, 0.9);
+  border: 2px solid color-mix(in srgb, var(--t-primary) 16%, transparent);
+  border-top-color: color-mix(in srgb, var(--t-primary) 90%, transparent);
   border-left-color: rgba(240, 176, 116, 0.85);
   animation: studio-loader-spin-rev 1.5s cubic-bezier(0.5, 0.1, 0.5, 0.9) infinite;
 }
@@ -313,8 +313,8 @@
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #fff6ea 0%, #f3c79f 40%, #cc785c 100%);
-  box-shadow: 0 0 0 6px rgba(204, 120, 92, 0.10), 0 4px 14px rgba(204, 120, 92, 0.35);
+  background: radial-gradient(circle at 35% 30%, var(--surface-raised) 0%, color-mix(in srgb, var(--t-primary) 45%, var(--surface-raised)) 40%, var(--primary) 100%);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--t-primary) 10%, transparent), 0 4px 14px color-mix(in srgb, var(--t-primary) 35%, transparent);
   animation: studio-loader-orb 1.7s ease-in-out infinite;
 }
 .studio-loader__spark {
@@ -322,7 +322,7 @@
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: #e9a377;
+  background: color-mix(in srgb, var(--t-primary) 55%, var(--surface-raised));
   box-shadow: 0 0 8px rgba(233, 163, 119, 0.85);
   animation: studio-loader-float 2.4s ease-in-out infinite;
 }
@@ -343,7 +343,7 @@
   height: 6px;
   border-radius: 50%;
   background: var(--primary-active);
-  box-shadow: 0 0 0 0 rgba(204, 120, 92, 0.45);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--t-primary) 45%, transparent);
   animation: studio-loader-pulse 1.5s ease-out infinite;
 }
 .studio-loader__hint {
@@ -371,8 +371,8 @@
   50% { transform: translateY(-5px) scale(1.08); opacity: 1; }
 }
 @keyframes studio-loader-pulse {
-  0% { box-shadow: 0 0 0 0 rgba(204, 120, 92, 0.45); }
-  80%, 100% { box-shadow: 0 0 0 7px rgba(204, 120, 92, 0); }
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--t-primary) 45%, transparent); }
+  80%, 100% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--t-primary) 0%, transparent); }
 }
 @media (prefers-reduced-motion: reduce) {
   .studio-loader::before,
@@ -398,7 +398,7 @@
   gap: 10px;
   padding: 16px;
   background:
-    radial-gradient(120% 90% at 50% 42%, #fffaf4 0%, #f8efe5 52%, #f1e4d6 100%);
+    radial-gradient(120% 90% at 50% 42%, var(--surface-raised) 0%, var(--surface-soft) 52%, var(--surface-soft) 100%);
   isolation: isolate;
 }
 .studio-loader::before {
@@ -407,7 +407,7 @@
   inset: -25%;
   z-index: -2;
   background:
-    radial-gradient(circle at 30% 32%, rgba(204, 120, 92, 0.30), transparent 52%),
+    radial-gradient(circle at 30% 32%, color-mix(in srgb, var(--t-primary) 30%, transparent), transparent 52%),
     radial-gradient(circle at 72% 66%, rgba(240, 176, 116, 0.32), transparent 54%),
     radial-gradient(circle at 58% 24%, rgba(150, 122, 110, 0.14), transparent 48%);
   filter: blur(4px);
@@ -418,7 +418,7 @@
   position: absolute;
   inset: -40% -60%;
   z-index: -1;
-  background: linear-gradient(112deg, transparent 36%, rgba(255, 255, 255, 0.55) 50%, transparent 64%);
+  background: linear-gradient(112deg, transparent 36%, color-mix(in srgb, var(--t-raised) 55%, transparent) 50%, transparent 64%);
   transform: translateX(-100%);
   animation: studio-loader-sweep 2.8s cubic-bezier(0.45, 0, 0.2, 1) infinite;
   pointer-events: none;
@@ -434,7 +434,7 @@
   position: absolute;
   inset: -13px;
   border-radius: 50%;
-  background: conic-gradient(from 0deg, rgba(204, 120, 92, 0), rgba(204, 120, 92, 0.55) 28%, rgba(244, 190, 140, 0.9) 52%, rgba(204, 120, 92, 0.35) 74%, rgba(204, 120, 92, 0));
+  background: conic-gradient(from 0deg, color-mix(in srgb, var(--t-primary) 0%, transparent), color-mix(in srgb, var(--t-primary) 55%, transparent) 28%, rgba(244, 190, 140, 0.9) 52%, color-mix(in srgb, var(--t-primary) 35%, transparent) 74%, color-mix(in srgb, var(--t-primary) 0%, transparent));
   filter: blur(9px);
   opacity: 0.85;
   animation: studio-loader-spin 4.2s linear infinite;
@@ -445,15 +445,15 @@
 }
 .studio-loader__ring--outer {
   inset: 0;
-  background: conic-gradient(from 210deg, rgba(204, 120, 92, 0.05), rgba(204, 120, 92, 0.95) 48%, rgba(246, 196, 146, 0.95) 62%, rgba(204, 120, 92, 0.05) 88%);
+  background: conic-gradient(from 210deg, color-mix(in srgb, var(--t-primary) 5%, transparent), color-mix(in srgb, var(--t-primary) 95%, transparent) 48%, rgba(246, 196, 146, 0.95) 62%, color-mix(in srgb, var(--t-primary) 5%, transparent) 88%);
   -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
   mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
   animation: studio-loader-spin 2.3s linear infinite;
 }
 .studio-loader__ring--inner {
   inset: 15px;
-  border: 2px solid rgba(204, 120, 92, 0.16);
-  border-top-color: rgba(204, 120, 92, 0.9);
+  border: 2px solid color-mix(in srgb, var(--t-primary) 16%, transparent);
+  border-top-color: color-mix(in srgb, var(--t-primary) 90%, transparent);
   border-left-color: rgba(240, 176, 116, 0.85);
   animation: studio-loader-spin-rev 1.5s cubic-bezier(0.5, 0.1, 0.5, 0.9) infinite;
 }
@@ -461,8 +461,8 @@
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #fff6ea 0%, #f3c79f 40%, #cc785c 100%);
-  box-shadow: 0 0 0 6px rgba(204, 120, 92, 0.10), 0 4px 14px rgba(204, 120, 92, 0.35);
+  background: radial-gradient(circle at 35% 30%, var(--surface-raised) 0%, color-mix(in srgb, var(--t-primary) 45%, var(--surface-raised)) 40%, var(--primary) 100%);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--t-primary) 10%, transparent), 0 4px 14px color-mix(in srgb, var(--t-primary) 35%, transparent);
   animation: studio-loader-orb 1.7s ease-in-out infinite;
 }
 .studio-loader__spark {
@@ -470,7 +470,7 @@
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: #e9a377;
+  background: color-mix(in srgb, var(--t-primary) 55%, var(--surface-raised));
   box-shadow: 0 0 8px rgba(233, 163, 119, 0.85);
   animation: studio-loader-float 2.4s ease-in-out infinite;
 }
@@ -491,7 +491,7 @@
   height: 6px;
   border-radius: 50%;
   background: var(--primary-active);
-  box-shadow: 0 0 0 0 rgba(204, 120, 92, 0.45);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--t-primary) 45%, transparent);
   animation: studio-loader-pulse 1.5s ease-out infinite;
 }
 .studio-loader__hint {
@@ -519,8 +519,8 @@
   50% { transform: translateY(-5px) scale(1.08); opacity: 1; }
 }
 @keyframes studio-loader-pulse {
-  0% { box-shadow: 0 0 0 0 rgba(204, 120, 92, 0.45); }
-  80%, 100% { box-shadow: 0 0 0 7px rgba(204, 120, 92, 0); }
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--t-primary) 45%, transparent); }
+  80%, 100% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--t-primary) 0%, transparent); }
 }
 @media (prefers-reduced-motion: reduce) {
   .studio-loader::before,

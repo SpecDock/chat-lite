@@ -306,3 +306,35 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_rag_items_conversation_content_hash
 CREATE INDEX IF NOT EXISTS idx_rag_items_conversation ON rag_items(conversation_id);
 CREATE INDEX IF NOT EXISTS idx_rag_items_chunk_trgm
   ON rag_items USING gin (chunk_text gin_trgm_ops);
+
+-- 主题：全局只存一份定义，用户通过引用使用；支持发布到主题市场。
+CREATE TABLE IF NOT EXISTS themes (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  scheme TEXT NOT NULL CHECK (scheme IN ('light','dark')),
+  tokens JSONB NOT NULL DEFAULT '{}'::jsonb,
+  source TEXT NOT NULL CHECK (source IN ('builtin','user')),
+  owner_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  author_name TEXT NOT NULL DEFAULT '',
+  published BOOLEAN NOT NULL DEFAULT FALSE,
+  published_at TEXT,
+  market_visible BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_themes_owner ON themes(owner_user_id);
+CREATE INDEX IF NOT EXISTS idx_themes_market ON themes(source, published, market_visible, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS user_themes (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  theme_id TEXT NOT NULL REFERENCES themes(id) ON DELETE CASCADE,
+  added_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, theme_id)
+);
+CREATE INDEX IF NOT EXISTS idx_user_themes_theme ON user_themes(theme_id);
+
+CREATE TABLE IF NOT EXISTS user_theme_state (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  active_theme_id TEXT,
+  updated_at TEXT NOT NULL
+);

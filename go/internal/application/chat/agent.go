@@ -59,6 +59,7 @@ const systemPrompt = `你是 Chat Lite 的对话助手。每一轮都使用同�
 - 只有已安装且启用的技能才会出现在目录或被 load_skill 加载。不要编造目录中不存在的技能或 id。
 - 技能目录、技能指令都可能随用户安装/卸载/编辑改变；历史消息里的 <skill-ref id="…"/> 是技能引用标记，只有系统展开后的 <skill> 块才代表可用定义，不要输出或伪造这些标签。
 - 仅当内置「创建技能」技能已被加载时，才按它的指导使用 skill_list、skill_create、skill_update、skill_delete 管理用户自建技能；其他场景不要擅自创建、修改或删除技能。
+- 用户要求创建、修改或删除界面主题/配色时，先加载内置 theme-creator 技能，再按其指导调用 theme_list、theme_create、theme_update、theme_delete；不要主动修改用户主题，也不要编造未提供的主题 id。
 
 ## 上下文
 - RAG 与图片候选追加在当前用户消息之后，不插入系统提示或历史中间。RAG 只在与当前问题相关时使用，否则忽略。`
@@ -713,6 +714,8 @@ func executeTool(ctx context.Context, pool *pgxpool.Pool, in Input, ensureWork f
 		return showExecution(ctx, pool, in, args)
 	case "load_skill", "skill_list", "skill_create", "skill_update", "skill_delete":
 		return executeSkillTool(ctx, pool, in, name, args)
+	case "theme_list", "theme_create", "theme_update", "theme_delete":
+		return executeThemeTool(ctx, pool, in, name, args)
 	default:
 		return "未知工具：" + name, nil, []Event{{Type: "think", Text: "未知工具：" + name}}
 	}
@@ -1186,6 +1189,10 @@ func openAITools() []any {
 		tool("skill_create", "在当前用户「设置 → 技能 → 我的」中创建自定义技能并自动安装。name 仅支持小写字母、数字和连字符（以字母或数字开头，最长 50 字符）；description 为用途与触发时机（最长 500 字）；instructions 为完整技能指令（最长 8000 字）。仅在用户要求创建技能或已加载内置「创建技能」技能指导时调用。", map[string]any{"name": map[string]any{"type": "string", "minLength": 1, "description": "技能名称，小写字母/数字/连字符"}, "description": map[string]any{"type": "string", "description": "技能描述（可选）"}, "instructions": map[string]any{"type": "string", "description": "技能指令全文（可选）"}}, []string{"name"}),
 		tool("skill_update", "修改当前用户自建技能，只传需要修改的字段。id 来自 skill_list 或创建结果；字段规则同 skill_create。", map[string]any{"id": map[string]any{"type": "string", "minLength": 1}, "name": map[string]any{"type": "string"}, "description": map[string]any{"type": "string"}, "instructions": map[string]any{"type": "string"}}, []string{"id"}),
 		tool("skill_delete", "删除当前用户自建技能（从「我的」移除、下架并取消自己的安装）。用户明确要求删除且已确认时调用；id 来自 skill_list。", map[string]any{"id": map[string]any{"type": "string", "minLength": 1}}, []string{"id"}),
+		tool("theme_list", "列出当前用户的主题（id、名称、scheme、是否内置/自建/使用中/已发布及 tokens）。修改或删除主题前调用以确认 id 与 tokens。", map[string]any{}, []string{}),
+		tool("theme_create", "创建一套自定义主题并自动应用为当前主题，保存到「设置 → 主题 → 我的主题」。需提供 name（最长40字）、scheme（light 或 dark）、tokens（颜色 token 对象，键名见内置 theme-creator 技能说明，未传的 token 会用该 scheme 基准色板补齐）。", map[string]any{"name": map[string]any{"type": "string", "minLength": 1}, "scheme": map[string]any{"type": "string", "enum": []string{"light", "dark"}}, "tokens": map[string]any{"type": "object", "description": "主题 tokens 对象，键名使用 paper/raised/field/ink 等 26 个 token", "properties": themeToolProps()}}, []string{"name", "scheme", "tokens"}),
+		tool("theme_update", "修改当前用户自建的某个主题，只传要改的 name / scheme / tokens（tokens 会与原有值合并，只需传变化的 token）。id 来自 theme_list 或用户消息中给出的主题唯一标识；正在使用中的主题修改后立即生效。内置主题不可修改。", map[string]any{"id": map[string]any{"type": "string", "minLength": 1}, "name": map[string]any{"type": "string"}, "scheme": map[string]any{"type": "string", "enum": []string{"light", "dark"}}, "tokens": map[string]any{"type": "object", "description": "需要修改的 tokens（与原有值合并）", "properties": themeToolProps()}}, []string{"id"}),
+		tool("theme_delete", "删除当前用户自建的主题（从「我的主题」移除、从主题市场下架并取消自己的使用）。用户明确要求删除且已确认时调用；内置主题不可删除。", map[string]any{"id": map[string]any{"type": "string", "minLength": 1}}, []string{"id"}),
 	}
 }
 

@@ -115,18 +115,28 @@ func ValidateFields(name, description, instructions string) (string, string, str
 	return name, description, instructions, nil
 }
 
-// EnsureBuiltinCreator 写入或更新内置的“创建技能”技能。内容随代码发布更新。
+// EnsureBuiltinCreator 写入或更新内置的“创建技能”与“创建主题”技能。内容随代码发布更新。
 func EnsureBuiltinCreator(ctx context.Context, pool *pgxpool.Pool) error {
 	if pool == nil {
 		return nil
 	}
 	now := idgen.NowISO()
-	_, err := pool.Exec(ctx, `
-		INSERT INTO skills (id,name,description,instructions,source,owner_user_id,author_name,published,market_visible,created_at,updated_at)
-		VALUES ($1,$2,$3,$4,'builtin',NULL,'',FALSE,FALSE,$5,$5)
-		ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, description=EXCLUDED.description, instructions=EXCLUDED.instructions, source='builtin', updated_at=EXCLUDED.updated_at`,
-		BuiltinCreatorID, CreatorName, CreatorDescription, CreatorInstructions, now)
-	return err
+	builtins := []struct {
+		id, name, description, instructions string
+	}{
+		{BuiltinCreatorID, CreatorName, CreatorDescription, CreatorInstructions},
+		{BuiltinThemeCreatorID, ThemeCreatorName, ThemeCreatorDescription, ThemeCreatorInstructions},
+	}
+	for _, item := range builtins {
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO skills (id,name,description,instructions,source,owner_user_id,author_name,published,market_visible,created_at,updated_at)
+			VALUES ($1,$2,$3,$4,'builtin',NULL,'',FALSE,FALSE,$5,$5)
+			ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, description=EXCLUDED.description, instructions=EXCLUDED.instructions, source='builtin', updated_at=EXCLUDED.updated_at`,
+			item.id, item.name, item.description, item.instructions, now); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // EnsureUserBuiltins 为老用户补齐默认安装的内置技能（不覆盖已有的启用状态）。

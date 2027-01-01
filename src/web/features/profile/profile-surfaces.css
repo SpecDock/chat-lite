@@ -8,8 +8,8 @@
 }
 
 .profile-root > .profile-menu {
-  border-color: #dbcfc3;
-  background: #fffcf7;
+  border-color: var(--hairline);
+  background: var(--surface-raised);
   box-shadow: 0 2px 6px rgb(45 31 23 / 0.07), 0 14px 32px rgb(45 31 23 / 0.14);
 }
 
@@ -19,17 +19,17 @@
 
 .profile-root .profile-menu button:hover:not(:disabled),
 .profile-root .profile-menu button:focus-visible {
-  background: #f4ebdf;
+  background: var(--wash-hover);
   color: var(--ink);
 }
 
 .profile-root .profile-menu .profile-menu__logout {
-  color: #973932;
+  color: var(--error-text);
 }
 
 .profile-root .profile-menu .profile-menu__logout:is(:hover, :focus-visible) {
-  background: #f7e8e2;
-  color: #842d28;
+  background: color-mix(in srgb, var(--error) 12%, var(--canvas));
+  color: var(--error-text);
 }
 
 .modal-backdrop.profile-backdrop {
@@ -37,25 +37,25 @@
 }
 
 .profile-backdrop > .profile-modal {
-  border-color: #dcd0c4;
+  border-color: var(--hairline);
   box-shadow: 0 4px 12px rgb(35 24 17 / 0.12), 0 27px 60px rgb(35 24 17 / 0.24);
 }
 
 .profile-backdrop > .profile-modal > header {
-  border-bottom-color: #e2d5c8;
-  background: linear-gradient(110deg, #f4e9dc, var(--surface-soft));
+  border-bottom-color: var(--hairline);
+  background: linear-gradient(110deg, color-mix(in srgb, var(--t-primary) 10%, var(--surface-raised)), var(--surface-soft));
 }
 
 .profile-backdrop .profile-modal > header .icon-button,
 .profile-backdrop .cloud-files__row > .icon-button {
   color: var(--body-strong);
-  box-shadow: inset 0 0 0 1px #ded1c4;
+  box-shadow: inset 0 0 0 1px var(--field-line);
   transition: background-color 120ms ease, color 120ms ease;
 }
 
 .profile-backdrop .profile-modal > header .icon-button:hover:not(:disabled),
 .profile-backdrop .cloud-files__row > .icon-button:hover {
-  background: #efe4d8;
+  background: var(--wash-hover);
   color: var(--ink);
 }
 
@@ -73,16 +73,16 @@
 }
 
 .usage-dialog .usage-dialog__chart {
-  border-color: #e0d5c9;
-  background: linear-gradient(180deg, var(--canvas), #f4ede4);
+  border-color: var(--hairline);
+  background: linear-gradient(180deg, var(--canvas), var(--surface-soft));
 }
 
 .usage-dialog .usage-dialog__plot-grid i {
-  border-color: #e4dacd;
+  border-color: var(--hairline-soft);
 }
 
 .usage-dialog .usage-dialog__plot-grid i:last-child {
-  border-color: #d9ccbd;
+  border-color: var(--hairline);
 }
 
 .usage-dialog .usage-dialog__column {
@@ -139,16 +139,16 @@
 
 .usage-dialog .usage-dialog__state.error {
   border-color: rgb(151 57 50 / 0.26);
-  color: #973932;
+  color: var(--error-text);
 }
 
 .cloud-files .cloud-files__meter-bar {
-  background: #eae1d5;
+  background: var(--surface-card);
   box-shadow: inset 0 1px 2px rgb(53 37 25 / 0.1);
 }
 
 .cloud-files .cloud-files__meter-bar span {
-  background: linear-gradient(90deg, #a9583e, #c57557);
+  background: linear-gradient(90deg, var(--primary-active), #c57557);
 }
 
 .cloud-files .cloud-files__main {
@@ -158,7 +158,7 @@
 
 .cloud-files .cloud-files__main:hover:not(:disabled),
 .cloud-files .cloud-files__main:focus-visible {
-  background: #f3eadf;
+  background: var(--surface-soft);
 }
 
 .cloud-files .cloud-files__row :is(.cloud-files__main, .icon-button):focus-visible {
@@ -233,11 +233,11 @@
 }
 
 .settings-dialog__nav button:hover:not(:disabled),
-.settings-dialog__nav button:focus-visible { background: #f4ebdf; color: var(--ink); }
-.settings-dialog__nav button.is-active { background: #f4ebdf; color: var(--primary-active); }
-.settings-dialog__nav .settings-dialog__logout { margin-top: auto; color: #973932; }
+.settings-dialog__nav button:focus-visible { background: var(--wash-hover); color: var(--ink); }
+.settings-dialog__nav button.is-active { background: var(--wash-hover); color: var(--primary-active); }
+.settings-dialog__nav .settings-dialog__logout { margin-top: auto; color: var(--error-text); }
 .settings-dialog__nav .settings-dialog__logout:hover:not(:disabled),
-.settings-dialog__nav .settings-dialog__logout.is-active { background: #f7e8e2; color: #842d28; }
+.settings-dialog__nav .settings-dialog__logout.is-active { background: color-mix(in srgb, var(--error) 12%, var(--canvas)); color: var(--error-text); }
 
 .settings-dialog__content {
   min-height: 0;
@@ -412,11 +412,11 @@
 }
 
 .settings-dialog__nav button:hover:not(:disabled),
-.settings-dialog__nav button:focus-visible { background: #f4ebdf; color: var(--ink); }
-.settings-dialog__nav button.is-active { background: #f4ebdf; color: var(--primary-active); }
-.settings-dialog__nav .settings-dialog__logout { margin-top: auto; color: #973932; }
+.settings-dialog__nav button:focus-visible { background: var(--wash-hover); color: var(--ink); }
+.settings-dialog__nav button.is-active { background: var(--wash-hover); color: var(--primary-active); }
+.settings-dialog__nav .settings-dialog__logout { margin-top: auto; color: var(--error-text); }
 .settings-dialog__nav .settings-dialog__logout:hover:not(:disabled),
-.settings-dialog__nav .settings-dialog__logout.is-active { background: #f7e8e2; color: #842d28; }
+.settings-dialog__nav .settings-dialog__logout.is-active { background: color-mix(in srgb, var(--error) 12%, var(--canvas)); color: var(--error-text); }
 
 .settings-dialog__content {
   min-height: 0;

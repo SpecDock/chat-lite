@@ -515,7 +515,7 @@ const deltaFlushScheduler: DeltaFlushScheduler = {
   cancel: handle => window.clearTimeout(handle),
 };
 
-type Refill = { text: string; key: number };
+type Refill = { text: string; key: number; skills?: MessageSkillRef[] };
 type JumpTarget = { conversationId: string; messageId: string };
 type ConversationDialogTarget = { conversation: ConversationDTO; trigger: HTMLButtonElement };
 type WorkspaceState = { data?: WorkspaceFilesDTO; loading: boolean; error?: string };
@@ -1642,6 +1642,41 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
   }, [current]);
 
   useEffect(() => {
+    const onThemeAi = (event: Event) => {
+      const detail = (event as CustomEvent<{ mode?: string; themeId?: string; themeName?: string }>).detail || {};
+      const prompt = detail.mode === 'edit'
+        ? `请用内置创建主题技能修改主题「${detail.themeName || ''}」（唯一标识 id=${detail.themeId || ''}）：`
+        : '请用内置创建主题技能帮我创建一套新的界面主题：';
+      void (async () => {
+        try {
+          await api.installSkill('builtin_theme_creator');
+          window.dispatchEvent(new Event('chat-lite-skills-changed'));
+          const conversation = (await api.createConversation('主题设计')).conversation;
+          setConvs(current => [
+            ...current.filter(item => item.pinned_at),
+            conversation,
+            ...current.filter(item => !item.pinned_at),
+          ]);
+          selectConversation(conversation.id);
+          setRefillByConversation(cache => ({
+            ...cache,
+            [conversation.id]: {
+              text: prompt,
+              key: (cache[conversation.id]?.key || 0) + 1,
+              skills: [{ id: 'builtin_theme_creator', name: 'theme-creator' }],
+            },
+          }));
+          window.setTimeout(() => { document.querySelector<HTMLTextAreaElement>('.chat-prompt')?.focus(); }, 120);
+        } catch (cause) {
+          setConversationError(currentRef.current || EMPTY_CONVERSATION_KEY, cause instanceof Error ? cause.message : '打开 AI 主题会话失败');
+        }
+      })();
+    };
+    window.addEventListener('chat-lite-theme-ai', onThemeAi);
+    return () => window.removeEventListener('chat-lite-theme-ai', onThemeAi);
+  }, []);
+
+  useEffect(() => {
     if (typeof EventSource === 'undefined') {
       const onFocus = () => { void refreshAll().catch(() => undefined); };
       window.addEventListener('focus', onFocus);
@@ -1747,6 +1782,7 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
           refreshWorkspaceAfterTurn(conversationId, options.task.turnId);
         }
         options.task.streamTerminal = true;
+        window.dispatchEvent(new Event('chat-lite-themes-refresh'));
       }
       if (event === 'think') {
         const reopenThink = thinkStarted && thinkClosed;
@@ -2296,6 +2332,7 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
               sending={Boolean(currentTask) || conversationStreaming}
               refillText={refill.text}
               refillKey={refill.key}
+              refillSkills={refill.skills}
               pending={pending}
               onSend={send}
               onCancel={cancelCurrentRequest}

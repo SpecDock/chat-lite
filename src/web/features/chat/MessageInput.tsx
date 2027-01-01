@@ -140,7 +140,7 @@ function ReasoningEffortSelect() {
   </>;
 }
 
-export default function MessageInput({ disabled, sending, refillText, refillKey, pending, onSend, onCancel, onImage, onRemoveImage, onPreviewImage, conversationId, contextUsage, onWorkspace }: { disabled?: boolean; sending?: boolean; refillText?: string; refillKey?: number; pending: AttachmentDTO[]; onSend: (text: string, skills: MessageSkillRef[]) => void; onCancel?: () => void; onImage: (file: File) => void | Promise<void>; onRemoveImage: (id: string) => void; onPreviewImage: (src: string, alt: string) => void; conversationId?: string; contextUsage: ContextUsageState; onWorkspace?: () => void }) {
+export default function MessageInput({ disabled, sending, refillText, refillKey, refillSkills, pending, onSend, onCancel, onImage, onRemoveImage, onPreviewImage, conversationId, contextUsage, onWorkspace }: { disabled?: boolean; sending?: boolean; refillText?: string; refillKey?: number; refillSkills?: MessageSkillRef[]; pending: AttachmentDTO[]; onSend: (text: string, skills: MessageSkillRef[]) => void; onCancel?: () => void; onImage: (file: File) => void | Promise<void>; onRemoveImage: (id: string) => void; onPreviewImage: (src: string, alt: string) => void; conversationId?: string; contextUsage: ContextUsageState; onWorkspace?: () => void }) {
   const [text, setText] = useState('');
   const [dragging, setDragging] = useState(false);
   const [skills, setSkills] = useState<ComposerSkillOption[]>([]);
@@ -243,6 +243,7 @@ export default function MessageInput({ disabled, sending, refillText, refillKey,
   };
   useEffect(() => {
     if (refillText !== undefined) setText(refillText);
+    if (refillSkills && refillSkills.length) setSelectedSkills(refillSkills);
   }, [refillText, refillKey]);
   const syncTextareaHeight = useCallback((animate: boolean) => {
     const node = textareaRef.current;

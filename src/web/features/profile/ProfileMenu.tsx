@@ -98,6 +98,14 @@ export default function ProfileMenu({ user, onUserChange, onLogout }: { user: Us
   }, []);
 
   useEffect(() => {
+    const closeForThemeAi = () => {
+      setDialog(current => current === 'settings' ? null : current);
+    };
+    window.addEventListener('chat-lite-theme-ai', closeForThemeAi);
+    return () => window.removeEventListener('chat-lite-theme-ai', closeForThemeAi);
+  }, []);
+
+  useEffect(() => {
     if (!dialog) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || dialog === 'settings') return;

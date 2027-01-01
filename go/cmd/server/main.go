@@ -19,6 +19,7 @@ import (
 
 	"chatlite/config"
 	"chatlite/internal/application/skills"
+	"chatlite/internal/application/themes"
 	"chatlite/internal/infrastructure/postgres"
 	"chatlite/internal/interfaces/httpapi"
 	"chatlite/internal/platform/httpx"
@@ -46,6 +47,9 @@ func main() {
 		}
 		if err := skills.EnsureBuiltinCreator(ctx, pool); err != nil {
 			log.Printf("[skills] init builtin failed: %v", err)
+		}
+		if err := themes.EnsureBuiltinThemes(ctx, pool); err != nil {
+			log.Printf("[themes] init builtin failed: %v", err)
 		}
 		skills.StartGitHubSync(ctx, pool, cfg.Skills.GitHubToken, cfg.Skills.GitHubQuery)
 	}

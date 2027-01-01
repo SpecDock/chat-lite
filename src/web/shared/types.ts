@@ -104,3 +104,26 @@ export interface UsageDTO {
   };
   image: { total: number; days: UsageDayDTO[] };
 }
+
+export type ThemeScheme = 'light' | 'dark';
+export interface ThemeDTO {
+  id: string;
+  name: string;
+  scheme: ThemeScheme;
+  tokens: Record<string, string>;
+  source: 'builtin' | 'user';
+  builtin: boolean;
+  owned: boolean;
+  applied: boolean;
+  active: boolean;
+  published: boolean;
+  authorName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface ThemePayload {
+  myThemes: ThemeDTO[];
+  market: ThemeDTO[];
+  activeThemeId: string;
+  activeTheme: ThemeDTO;
+}

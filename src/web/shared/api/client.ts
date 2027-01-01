@@ -1,4 +1,4 @@
-import type { AttachmentDTO, ContextUsage, ConversationDTO, ExecutionCardDTO, MessageDTO, PersonalizationDTO, SearchMessagesResponseDTO, SkillDTO, SkillPayload, UsageDTO, UserDTO, WorkspaceFilesDTO } from '../types';
+import type { AttachmentDTO, ContextUsage, ConversationDTO, ExecutionCardDTO, MessageDTO, PersonalizationDTO, SearchMessagesResponseDTO, SkillDTO, SkillPayload, ThemeDTO, ThemePayload, UsageDTO, UserDTO, WorkspaceFilesDTO } from '../types';
 
 async function parse<T>(res: Response): Promise<T> {
   const data = await res.json().catch(() => ({}));
@@ -102,7 +102,17 @@ export const api = {
   uninstallSkill: (id: string) => fetch(`/api/skills/${encodeURIComponent(id)}/install`, { method: 'DELETE', credentials: 'include' }).then(r => parse<{ ok: boolean }>(r)),
   toggleSkill: (id: string, enabled: boolean) => fetch(`/api/skills/${encodeURIComponent(id)}/install`, { method: 'PATCH', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ enabled }) }).then(r => parse<{ ok: boolean }>(r)),
   publishSkill: (id: string, authorName: string) => fetch(`/api/skills/${encodeURIComponent(id)}/publish`, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ authorName }) }).then(r => parse<{ ok: boolean }>(r)),
-  unpublishSkill: (id: string) => fetch(`/api/skills/${encodeURIComponent(id)}/unpublish`, { method: 'POST', credentials: 'include' }).then(r => parse<{ ok: boolean }>(r))
+  unpublishSkill: (id: string) => fetch(`/api/skills/${encodeURIComponent(id)}/unpublish`, { method: 'POST', credentials: 'include' }).then(r => parse<{ ok: boolean }>(r)),
+  themes: () => fetch('/api/themes', { credentials: 'include', cache: 'no-store' }).then(r => parse<ThemePayload>(r)),
+  activeTheme: () => fetch('/api/themes/active', { credentials: 'include', cache: 'no-store' }).then(r => parse<{ theme: ThemeDTO }>(r)),
+  createTheme: (body: { name: string; scheme: 'light' | 'dark'; tokens: Record<string, string>; version?: number }) => fetch('/api/themes', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(r => parse<{ ok: boolean; id: string; theme: ThemeDTO }>(r)),
+  importTheme: (body: { version?: number; name: string; scheme: 'light' | 'dark'; tokens: Record<string, string> }) => fetch('/api/themes/import', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(r => parse<{ ok: boolean; id: string; theme: ThemeDTO }>(r)),
+  updateTheme: (id: string, body: { name?: string; scheme?: 'light' | 'dark'; tokens?: Record<string, string> }) => fetch(`/api/themes/${encodeURIComponent(id)}`, { method: 'PUT', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(r => parse<{ ok: boolean; theme: ThemeDTO }>(r)),
+  deleteTheme: (id: string) => fetch(`/api/themes/${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'include' }).then(r => parse<{ ok: boolean }>(r)),
+  applyTheme: (id: string) => fetch(`/api/themes/${encodeURIComponent(id)}/apply`, { method: 'POST', credentials: 'include' }).then(r => parse<{ ok: boolean }>(r)),
+  removeAppliedTheme: (id: string) => fetch(`/api/themes/${encodeURIComponent(id)}/apply`, { method: 'DELETE', credentials: 'include' }).then(r => parse<{ ok: boolean }>(r)),
+  publishTheme: (id: string, authorName: string) => fetch(`/api/themes/${encodeURIComponent(id)}/publish`, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ authorName }) }).then(r => parse<{ ok: boolean }>(r)),
+  unpublishTheme: (id: string) => fetch(`/api/themes/${encodeURIComponent(id)}/unpublish`, { method: 'POST', credentials: 'include' }).then(r => parse<{ ok: boolean }>(r))
 };
 
 export type ChatStreamData = Partial<ExecutionCardDTO> & {
