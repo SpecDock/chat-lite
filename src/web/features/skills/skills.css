@@ -47,7 +47,6 @@
 }
 .skills-tab:focus-visible { outline: 2px solid var(--primary-active); outline-offset: 1px; }
 
-/* Connected Create / Publish buttons, fixed across tabs */
 .skills-search {
   position: relative;
   display: flex;
@@ -96,6 +95,7 @@
 .skills-search__clear:hover:not(:disabled) { background: var(--surface-card); color: var(--ink); }
 .skill-usage { color: var(--muted-soft); }
 
+/* Connected Create / Publish buttons, fixed across tabs */
 .skills-actions {
   display: inline-flex;
   align-items: stretch;
@@ -129,6 +129,39 @@
 .skills-panel__body {
   min-height: 0;
 }
+
+.skill-market__tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: 12px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  box-shadow: inset 0 0 0 1px var(--hairline-soft);
+}
+.skill-market__tab {
+  min-height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.skill-market__tab:hover:not(:disabled) { background: var(--surface-card); color: var(--ink); }
+.skill-market__tab.is-active {
+  background: var(--canvas);
+  color: var(--ink);
+  box-shadow: 0 1px 3px rgb(35 24 17 / 0.12), 0 0 0 1px var(--hairline-soft);
+}
+.skill-market__tab.is-active:hover:not(:disabled) { background: var(--canvas); color: var(--ink); }
+.skill-market__tab:focus-visible { outline: 2px solid var(--primary-active); outline-offset: 1px; }
 
 .skill-section + .skill-section { margin-top: 18px; }
 .skill-section__head {
