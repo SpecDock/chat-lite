@@ -1,67 +1,42 @@
 /* Composer skill chips, plus menu, slash skill picker and message skill tags */
-/* Inline skill chips: small blue label sitting on the same line as the input text */
-.composer-skills {
-  flex: 0 1 auto;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 2px 8px;
-  min-width: 0;
-  max-width: 60%;
-  padding: 10px 0 6px 16px;
-}
-.composer-skills + .prompt-card__field { padding-left: 6px; }
-
-.composer-skill-chip {
+/* Inline skill tokens: plain `/name` text rendered as a compact blue label.
+   They live inside the editable content, so select-all/copy includes them. */
+.composer-skill-token {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  max-width: 100%;
-  height: 23px;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
+  height: 22px;
+  margin: 0 1px;
+  padding: 0 4px;
+  border-radius: 5px;
   background: transparent;
   color: var(--accent-fg);
   font-size: 13px;
   font-weight: 550;
-  line-height: 23px;
+  line-height: 22px;
+  vertical-align: -3px;
+  white-space: nowrap;
+  cursor: default;
+  user-select: text;
+  transition: background-color 100ms ease;
 }
-.composer-skill-chip > svg { flex: 0 0 auto; color: var(--accent-fg); }
-.composer-skill-chip__name {
+.composer-skill-token:hover { background: var(--accent-bg); }
+.composer-skill-token > svg { flex: 0 0 auto; color: var(--accent-fg); }
+/* The leading slash is kept in the text (so copying yields `/skill`) but not painted. */
+.composer-skill-token__slash {
+  display: inline-block;
+  width: 0;
+  overflow: hidden;
+  color: transparent;
+  font-size: 0;
+  line-height: 0;
+}
+.composer-skill-token__name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.composer-skill-chip__remove {
-  flex: 0 0 auto;
-  width: 0;
-  height: 15px;
-  min-height: 0;
-  display: grid;
-  place-items: center;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: color-mix(in srgb, var(--accent-fg) 66%, transparent);
-  font-size: 11px;
-  line-height: 1;
-  cursor: pointer;
-  padding: 0;
-  opacity: 0;
-  overflow: hidden;
-  transition: opacity 100ms ease, width 100ms ease;
-}
-@media (hover: hover) and (pointer: fine) {
-  .composer-skill-chip:hover .composer-skill-chip__remove,
-  .composer-skill-chip:focus-within .composer-skill-chip__remove { width: 15px; opacity: 0.75; }
-}
-@media (hover: none) {
-  .composer-skill-chip__remove { width: 15px; opacity: 0.55; }
-}
-.composer-skill-chip__remove:hover:not(:disabled) { opacity: 1; color: var(--accent-fg); }
-.composer-skill-chip__remove:focus-visible { outline: 2px solid var(--accent-fg); outline-offset: 1px; }
 
 .composer-menu-layer {
   position: fixed;

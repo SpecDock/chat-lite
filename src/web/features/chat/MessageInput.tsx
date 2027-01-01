@@ -140,19 +140,122 @@ function ReasoningEffortSelect() {
   </>;
 }
 
+const SKILL_TOKEN_CLASS = 'composer-skill-token';
+const SKILL_ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>';
+
+function createSkillToken(skill: MessageSkillRef): HTMLSpanElement {
+  const token = document.createElement('span');
+  token.className = SKILL_TOKEN_CLASS;
+  token.contentEditable = 'false';
+  token.dataset.skillId = skill.id;
+  token.dataset.skillName = skill.name;
+  token.title = skill.name;
+  token.innerHTML = `${SKILL_ICON_SVG}<span class="composer-skill-token__slash" aria-hidden="true">/</span><span class="composer-skill-token__name"></span>`;
+  const name = token.querySelector('.composer-skill-token__name');
+  if (name) name.textContent = skill.name;
+  return token;
+}
+
+function findSkillToken(root: HTMLElement, id: string): HTMLElement | null {
+  return Array.from(root.querySelectorAll<HTMLElement>('.' + SKILL_TOKEN_CLASS))
+    .find(node => node.dataset.skillId === id) || null;
+}
+
+type EditorSnapshot = { text: string; plain: string; refs: MessageSkillRef[] };
+
+function serializeEditor(root: HTMLElement): EditorSnapshot {
+  let text = '';
+  let plain = '';
+  const refs: MessageSkillRef[] = [];
+  const seen = new Set<string>();
+  const walk = (node: Node) => {
+    node.childNodes.forEach(child => {
+      if (child.nodeType === Node.TEXT_NODE) {
+        const value = child.textContent || '';
+        text += value;
+        plain += value;
+      } else if (child instanceof HTMLElement) {
+        if (child.classList.contains(SKILL_TOKEN_CLASS)) {
+          const id = child.dataset.skillId || '';
+          const name = child.dataset.skillName || '';
+          if (id && name && !seen.has(id)) {
+            seen.add(id);
+            refs.push({ id, name });
+          }
+          text += '/' + name;
+        } else if (child.tagName === 'BR') {
+          text += '\n';
+          plain += '\n';
+        } else {
+          walk(child);
+        }
+      }
+    });
+  };
+  walk(root);
+  return { text, plain, refs };
+}
+
+function serializeSelection(root: HTMLElement): string | null {
+  const selection = window.getSelection();
+  if (!selection || !selection.rangeCount) return null;
+  const range = selection.getRangeAt(0);
+  if (range.collapsed) return null;
+  if (!root.contains(range.startContainer) && !root.contains(range.endContainer)) return null;
+  const holder = document.createElement('div');
+  holder.appendChild(range.cloneContents());
+  return serializeEditor(holder).text;
+}
+
+function textBeforeCaret(root: HTMLElement): string {
+  const selection = window.getSelection();
+  if (!selection || !selection.rangeCount || !selection.isCollapsed) return '';
+  const range = selection.getRangeAt(0);
+  if (!root.contains(range.startContainer)) return '';
+  const before = range.cloneRange();
+  before.selectNodeContents(root);
+  before.setEnd(range.startContainer, range.startOffset);
+  return before.toString();
+}
+
+function sameRefs(a: MessageSkillRef[], b: MessageSkillRef[]) {
+  return a.length === b.length && a.every((ref, index) => ref.id === b[index].id && ref.name === b[index].name);
+}
+
 export default function MessageInput({ disabled, sending, refillText, refillKey, refillSkills, pending, onSend, onCancel, onImage, onRemoveImage, onPreviewImage, conversationId, contextUsage, onWorkspace }: { disabled?: boolean; sending?: boolean; refillText?: string; refillKey?: number; refillSkills?: MessageSkillRef[]; pending: AttachmentDTO[]; onSend: (text: string, skills: MessageSkillRef[]) => void; onCancel?: () => void; onImage: (file: File) => void | Promise<void>; onRemoveImage: (id: string) => void; onPreviewImage: (src: string, alt: string) => void; conversationId?: string; contextUsage: ContextUsageState; onWorkspace?: () => void }) {
-  const [text, setText] = useState('');
+  const [plainText, setPlainText] = useState('');
   const [dragging, setDragging] = useState(false);
   const [skills, setSkills] = useState<ComposerSkillOption[]>([]);
   const [selectedSkills, setSelectedSkills] = useState<MessageSkillRef[]>([]);
-  const [slash, setSlash] = useState<{ start: number; query: string } | null>(null);
+  const [slash, setSlash] = useState<{ query: string } | null>(null);
   const [slashIndex, setSlashIndex] = useState(0);
   const [slashPos, setSlashPos] = useState<{ left: number; width: number; bottom: number } | null>(null);
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const editorRef = useRef<HTMLDivElement | null>(null);
+  const savedRangeRef = useRef<Range | null>(null);
   const promptCardRef = useRef<HTMLDivElement | null>(null);
   const tweenRef = useRef<gsap.core.Tween | null>(null);
   const measuredRef = useRef(false);
-  const hasContent = Boolean(text.trim() || pending.length);
+  const hasContent = Boolean(plainText.trim() || pending.length);
+
+  const syncFromDom = useCallback(() => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    const hasToken = Boolean(editor.querySelector('.' + SKILL_TOKEN_CLASS));
+    if (!editor.textContent && !hasToken) {
+      if (editor.innerHTML) editor.innerHTML = '';
+    }
+    const snapshot = serializeEditor(editor);
+    setPlainText(snapshot.plain);
+    setSelectedSkills(current => sameRefs(current, snapshot.refs) ? current : snapshot.refs);
+  }, []);
+
+  const updateSlashFromCaret = useCallback(() => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    const before = textBeforeCaret(editor);
+    const match = /(^|\s)\/([^\s/]*)$/.exec(before);
+    setSlash(match ? { query: match[2] } : null);
+  }, []);
 
   const refreshSkills = useCallback(async () => {
     try {
@@ -161,11 +264,19 @@ export default function MessageInput({ disabled, sending, refillText, refillKey,
         .filter(skill => skill.installed && skill.enabled)
         .map(skill => ({ id: skill.id, name: skill.name, description: skill.description }));
       setSkills(next);
-      setSelectedSkills(current => current.filter(ref => next.some(skill => skill.id === ref.id)));
+      const editor = editorRef.current;
+      if (editor) {
+        const valid = new Set(next.map(skill => skill.id));
+        let removed = false;
+        editor.querySelectorAll<HTMLElement>('.' + SKILL_TOKEN_CLASS).forEach(token => {
+          if (!valid.has(token.dataset.skillId || '')) { token.remove(); removed = true; }
+        });
+        if (removed) syncFromDom();
+      }
     } catch {
       /* 离线或未登录时保持现有列表 */
     }
-  }, []);
+  }, [syncFromDom]);
 
   useEffect(() => {
     void refreshSkills();
@@ -177,6 +288,18 @@ export default function MessageInput({ disabled, sending, refillText, refillKey,
       window.removeEventListener('focus', onChange);
     };
   }, [refreshSkills]);
+
+  useEffect(() => {
+    const trackSelection = () => {
+      const editor = editorRef.current;
+      const selection = window.getSelection();
+      if (!editor || !selection || !selection.rangeCount) return;
+      const range = selection.getRangeAt(0);
+      if (editor.contains(range.startContainer)) savedRangeRef.current = range.cloneRange();
+    };
+    document.addEventListener('selectionchange', trackSelection);
+    return () => document.removeEventListener('selectionchange', trackSelection);
+  }, []);
 
   const filteredSkills = slash
     ? skills.filter(skill => {
@@ -210,43 +333,194 @@ export default function MessageInput({ disabled, sending, refillText, refillKey,
     };
   }, [slash !== null, placeSlash]);
 
-  const addSkill = (skill: ComposerSkillOption) => {
-    setSelectedSkills(current => current.some(ref => ref.id === skill.id) ? current : [...current, { id: skill.id, name: skill.name }]);
-  };
+  const focusCaretAt = useCallback((node: Node, offset: number) => {
+    const range = document.createRange();
+    range.setStart(node, offset);
+    range.collapse(true);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    savedRangeRef.current = range.cloneRange();
+  }, []);
 
-  const removeSkill = (id: string) => {
-    setSelectedSkills(current => current.filter(ref => ref.id !== id));
-  };
+  const insertPlainText = useCallback((value: string) => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    editor.focus({ preventScroll: true });
+    const selection = window.getSelection();
+    let range = selection && selection.rangeCount && editor.contains(selection.getRangeAt(0).startContainer)
+      ? selection.getRangeAt(0)
+      : null;
+    if (!range) {
+      range = document.createRange();
+      range.selectNodeContents(editor);
+      range.collapse(false);
+    }
+    range.deleteContents();
+    const textNode = document.createTextNode(value);
+    range.insertNode(textNode);
+    focusCaretAt(textNode, textNode.length);
+    syncFromDom();
+    updateSlashFromCaret();
+  }, [focusCaretAt, syncFromDom, updateSlashFromCaret]);
 
-  const updateSlash = (value: string, caret: number) => {
-    if (caret !== value.length) { setSlash(null); return; }
-    const before = value.slice(0, caret);
-    const match = /(^|\s)\/([^\s/]*)$/.exec(before);
-    if (!match) { setSlash(null); return; }
-    setSlash({ start: caret - match[2].length - 1, query: match[2] });
-  };
-
-  const chooseSlashSkill = (skill: ComposerSkillOption) => {
-    if (!slash) return;
-    const caret = textareaRef.current?.selectionStart ?? text.length;
-    const next = text.slice(0, slash.start) + text.slice(caret);
-    setText(next);
-    addSkill(skill);
+  const insertSkillToken = useCallback((skill: ComposerSkillOption, options?: { replaceBefore?: number; range?: Range | null }) => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    editor.focus({ preventScroll: true });
+    let range: Range | null = options?.range ? options.range.cloneRange() : null;
+    if (!range) {
+      const selection = window.getSelection();
+      if (selection && selection.rangeCount && editor.contains(selection.getRangeAt(0).startContainer)) range = selection.getRangeAt(0).cloneRange();
+    }
+    if (!range) {
+      range = document.createRange();
+      range.selectNodeContents(editor);
+      range.collapse(false);
+    }
+    if (!range.collapsed) range.deleteContents();
+    const replaceBefore = options?.replaceBefore || 0;
+    if (replaceBefore > 0) {
+      if (range.startContainer.nodeType === Node.TEXT_NODE) {
+        const textNode = range.startContainer as Text;
+        range.setStart(textNode, Math.max(0, range.startOffset - replaceBefore));
+        range.deleteContents();
+      } else if (range.startContainer === editor && range.startOffset > 0) {
+        const previous = editor.childNodes[range.startOffset - 1];
+        if (previous.nodeType === Node.TEXT_NODE) {
+          const textNode = previous as Text;
+          const length = (textNode.textContent || '').length;
+          range.setStart(textNode, Math.max(0, length - replaceBefore));
+          range.deleteContents();
+        }
+      }
+    }
+    range.collapse(true);
+    if (!findSkillToken(editor, skill.id)) {
+      const before = range.cloneRange();
+      before.selectNodeContents(editor);
+      before.setEnd(range.startContainer, range.startOffset);
+      const beforeText = before.toString();
+      const fragment = document.createDocumentFragment();
+      if (beforeText.length > 0 && !/\s$/.test(beforeText)) fragment.appendChild(document.createTextNode(' '));
+      fragment.appendChild(createSkillToken({ id: skill.id, name: skill.name }));
+      const trailing = document.createTextNode(' ');
+      fragment.appendChild(trailing);
+      range.insertNode(fragment);
+      focusCaretAt(trailing, 1);
+    } else if (range.startContainer.nodeType === Node.TEXT_NODE) {
+      focusCaretAt(range.startContainer, range.startOffset);
+    }
     setSlash(null);
-    window.requestAnimationFrame(() => {
-      const node = textareaRef.current;
-      if (!node) return;
-      node.focus();
-      const pos = slash.start;
-      node.setSelectionRange(pos, pos);
-    });
+    syncFromDom();
+  }, [focusCaretAt, syncFromDom]);
+
+  const chooseSlashSkill = useCallback((skill: ComposerSkillOption) => {
+    if (!slash) return;
+    const editor = editorRef.current;
+    const selection = window.getSelection();
+    const range = editor && selection && selection.rangeCount && editor.contains(selection.getRangeAt(0).startContainer)
+      ? selection.getRangeAt(0)
+      : savedRangeRef.current;
+    insertSkillToken(skill, { replaceBefore: slash.query.length + 1, range });
+  }, [insertSkillToken, slash]);
+
+  const addSkill = (skill: ComposerSkillOption) => {
+    const editor = editorRef.current;
+    const saved = savedRangeRef.current;
+    insertSkillToken(skill, { range: editor && saved && editor.contains(saved.startContainer) ? saved : null });
   };
-  useEffect(() => {
-    if (refillText !== undefined) setText(refillText);
-    if (refillSkills && refillSkills.length) setSelectedSkills(refillSkills);
-  }, [refillText, refillKey]);
-  const syncTextareaHeight = useCallback((animate: boolean) => {
-    const node = textareaRef.current;
+
+  const removeAdjacentToken = (direction: 'Backspace' | 'Delete'): boolean => {
+    const editor = editorRef.current;
+    if (!editor) return false;
+    const selection = window.getSelection();
+    if (!selection || !selection.rangeCount || !selection.isCollapsed) return false;
+    const range = selection.getRangeAt(0);
+    let token: HTMLElement | null = null;
+    if (direction === 'Backspace') {
+      if (range.startContainer.nodeType === Node.TEXT_NODE) {
+        if (range.startOffset > 0) return false;
+        const previous = range.startContainer.previousSibling;
+        if (previous instanceof HTMLElement && previous.classList.contains(SKILL_TOKEN_CLASS)) token = previous;
+      } else if (range.startContainer === editor && range.startOffset > 0) {
+        const previous = editor.childNodes[range.startOffset - 1];
+        if (previous instanceof HTMLElement && previous.classList.contains(SKILL_TOKEN_CLASS)) token = previous;
+      }
+    } else {
+      if (range.startContainer.nodeType === Node.TEXT_NODE) {
+        const textNode = range.startContainer as Text;
+        if (range.startOffset < (textNode.textContent || '').length) return false;
+        const next = textNode.nextSibling;
+        if (next instanceof HTMLElement && next.classList.contains(SKILL_TOKEN_CLASS)) token = next;
+      } else if (range.startContainer === editor && range.startOffset < editor.childNodes.length) {
+        const next = editor.childNodes[range.startOffset];
+        if (next instanceof HTMLElement && next.classList.contains(SKILL_TOKEN_CLASS)) token = next;
+      }
+    }
+    if (!token) return false;
+    const previous = token.previousSibling;
+    const next = token.nextSibling;
+    token.remove();
+    if (previous && previous.nodeType === Node.TEXT_NODE) focusCaretAt(previous, (previous.textContent || '').length);
+    else if (next && next.nodeType === Node.TEXT_NODE) focusCaretAt(next, 0);
+    else if (previous) focusCaretAt(editor, Array.prototype.indexOf.call(editor.childNodes, previous) + 1);
+    else focusCaretAt(editor, 0);
+    syncFromDom();
+    setSlash(null);
+    return true;
+  };
+
+  const handleEditorInput = () => {
+    syncFromDom();
+    updateSlashFromCaret();
+  };
+
+  const handleEditorKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (slash) {
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setSlash(null); return; }
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        if (filteredSkills.length > 0) setSlashIndex(index => (index + (event.key === 'ArrowDown' ? 1 : -1) + filteredSkills.length) % filteredSkills.length);
+        return;
+      }
+      if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+        event.preventDefault();
+        const chosen = filteredSkills[Math.min(slashIndex, filteredSkills.length - 1)];
+        if (chosen) chooseSlashSkill(chosen);
+        else if (!sending) event.currentTarget.closest('form')?.requestSubmit();
+        return;
+      }
+    }
+    if (event.key === 'Backspace' || event.key === 'Delete') {
+      if (removeAdjacentToken(event.key)) { event.preventDefault(); return; }
+    }
+    if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+      if (event.shiftKey) { event.preventDefault(); insertPlainText('\n'); return; }
+      if (!sending) { event.preventDefault(); event.currentTarget.closest('form')?.requestSubmit(); }
+    }
+  };
+
+  const handleEditorPaste = (event: React.ClipboardEvent<HTMLDivElement>) => {
+    if (event.clipboardData.files.length > 0) return;
+    const plain = event.clipboardData.getData('text/plain');
+    event.preventDefault();
+    if (plain) insertPlainText(plain);
+  };
+
+  // Copy the canonical text form: skills serialize back to `/skill-name` so
+  // selecting all and copying yields plain editable text.
+  const handleEditorCopy = (event: React.ClipboardEvent<HTMLDivElement>) => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    const text = serializeSelection(editor);
+    if (text === null) return;
+    event.preventDefault();
+    event.clipboardData.setData('text/plain', text);
+  };
+
+  const syncEditorHeight = useCallback((animate: boolean) => {
+    const node = editorRef.current;
     if (!node) return;
 
     tweenRef.current?.kill();
@@ -265,8 +539,9 @@ export default function MessageInput({ disabled, sending, refillText, refillKey,
     const overflowing = naturalHeight > maxHeight + 0.5;
     node.style.overflowY = overflowing ? 'auto' : 'hidden';
     if (!overflowing) node.scrollTop = 0;
+    const empty = !node.textContent && !node.querySelector('.' + SKILL_TOKEN_CLASS);
     if (!animate || reducedMotion() || Math.abs(currentHeight - targetHeight) < 0.5) {
-      node.style.height = node.value ? `${targetHeight}px` : '';
+      node.style.height = empty ? '' : `${targetHeight}px`;
       return;
     }
 
@@ -278,22 +553,24 @@ export default function MessageInput({ disabled, sending, refillText, refillKey,
       overwrite: 'auto',
       onComplete: () => {
         tweenRef.current = null;
-        if (!node.value) node.style.height = '';
+        if (!editorRef.current?.textContent && !editorRef.current?.querySelector('.' + SKILL_TOKEN_CLASS)) {
+          if (editorRef.current) editorRef.current.style.height = '';
+        }
       }
     });
   }, []);
 
   useLayoutEffect(() => {
-    syncTextareaHeight(measuredRef.current);
+    syncEditorHeight(measuredRef.current);
     measuredRef.current = true;
     return () => {
       tweenRef.current?.kill();
       tweenRef.current = null;
     };
-  }, [syncTextareaHeight, text]);
+  }, [syncEditorHeight, plainText, selectedSkills.length]);
 
   useEffect(() => {
-    const node = textareaRef.current;
+    const node = editorRef.current;
     if (!node) return;
     const container = node.closest('.chat') || node.parentElement || node;
     let frame = 0;
@@ -301,14 +578,14 @@ export default function MessageInput({ disabled, sending, refillText, refillKey,
     let lastSize = { width: initialRect.width, height: initialRect.height };
     const scheduleViewportResize = () => {
       window.cancelAnimationFrame(frame);
-      frame = window.requestAnimationFrame(() => syncTextareaHeight(false));
+      frame = window.requestAnimationFrame(() => syncEditorHeight(false));
     };
     const observer = typeof ResizeObserver !== 'undefined'
       ? new ResizeObserver(entries => {
         const rect = entries[0]?.contentRect ?? container.getBoundingClientRect();
         if (Math.abs(rect.width - lastSize.width) < 0.5 && Math.abs(rect.height - lastSize.height) < 0.5) return;
         lastSize = { width: rect.width, height: rect.height };
-        syncTextareaHeight(false);
+        syncEditorHeight(false);
       })
       : null;
     observer?.observe(container);
@@ -320,19 +597,47 @@ export default function MessageInput({ disabled, sending, refillText, refillKey,
       window.visualViewport?.removeEventListener('resize', scheduleViewportResize);
       window.cancelAnimationFrame(frame);
     };
-  }, [syncTextareaHeight]);
+  }, [syncEditorHeight]);
+
+  // Front controller / error refill: rebuild the inline tokens + text from props.
+  useEffect(() => {
+    if (refillText === undefined) return;
+    const editor = editorRef.current;
+    if (!editor) return;
+    editor.innerHTML = '';
+    const refs = refillSkills && refillSkills.length ? refillSkills : [];
+    const fragment = document.createDocumentFragment();
+    refs.forEach((skill, index) => {
+      if (index > 0) fragment.appendChild(document.createTextNode(' '));
+      fragment.appendChild(createSkillToken({ id: skill.id, name: skill.name }));
+    });
+    if (refillText || refs.length > 0) {
+      if (refs.length > 0 && refillText) fragment.appendChild(document.createTextNode(' '));
+      if (refillText) fragment.appendChild(document.createTextNode(refillText));
+    }
+    if (fragment.childNodes.length > 0) editor.appendChild(fragment);
+    setSlash(null);
+    syncFromDom();
+    const last = editor.lastChild;
+    if (last) {
+      if (last.nodeType === Node.TEXT_NODE) focusCaretAt(last, (last.textContent || '').length);
+      else focusCaretAt(editor, editor.childNodes.length);
+    }
+  }, [refillText, refillKey]);
 
   const addFiles = (files: FileList | File[]) => {
     Array.from(files).forEach(file => void onImage(file));
   };
   const submit = () => {
     if (sending) { onCancel?.(); return; }
-    const v = text.trim();
+    const v = plainText.trim();
     if (v || pending.length) {
       onSend(v, selectedSkills);
-      setText('');
+      setPlainText('');
       setSelectedSkills([]);
       setSlash(null);
+      savedRangeRef.current = null;
+      if (editorRef.current) editorRef.current.innerHTML = '';
     }
   };
   return <form
@@ -359,48 +664,20 @@ export default function MessageInput({ disabled, sending, refillText, refillKey,
       </button>;
     })}</div>}
     <div className="prompt-card" ref={promptCardRef}>
-      <div className="composer-input-line">
-        {selectedSkills.length > 0 && <div className="composer-skills" aria-label="已选择技能">
-          {selectedSkills.map(skill => <span className="composer-skill-chip" key={skill.id} title={skill.name}>
-            <FileText size={13} aria-hidden="true" />
-            <span className="composer-skill-chip__name">{skill.name}</span>
-            <button type="button" className="composer-skill-chip__remove" aria-label={`移除技能 ${skill.name}`} title="移除技能" onClick={() => removeSkill(skill.id)}><X size={10} aria-hidden="true" /></button>
-          </span>)}
-        </div>}
-        <textarea
-        ref={textareaRef}
-        className="prompt-card__field chat-prompt"
-        rows={1}
+      <div
+        ref={editorRef}
+        className="prompt-card__field chat-prompt prompt-editor"
+        contentEditable={!(disabled && !sending)}
+        suppressContentEditableWarning
+        role="textbox"
+        aria-multiline="true"
         aria-label="输入消息"
-        placeholder={`输入消息，或粘贴/拖入${UPLOAD_DESCRIPTION}`}
-        value={text}
-        disabled={disabled && !sending}
-        onChange={e => { const value = e.target.value; setText(value); updateSlash(value, e.target.selectionStart ?? value.length); }}
-        onKeyDown={e => {
-          if (slash) {
-            if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setSlash(null); return; }
-            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-              e.preventDefault();
-              if (filteredSkills.length > 0) setSlashIndex(index => (index + (e.key === 'ArrowDown' ? 1 : -1) + filteredSkills.length) % filteredSkills.length);
-              return;
-            }
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              const chosen = filteredSkills[Math.min(slashIndex, filteredSkills.length - 1)];
-              if (chosen) chooseSlashSkill(chosen);
-              else if (!sending) e.currentTarget.form?.requestSubmit();
-              return;
-            }
-          }
-          if (e.key === 'Backspace' && text === '' && selectedSkills.length > 0) {
-            e.preventDefault();
-            setSelectedSkills(current => current.slice(0, -1));
-            return;
-          }
-          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !sending) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); }
-        }}
-        />
-      </div>
+        data-placeholder={`输入消息，或粘贴/拖入${UPLOAD_DESCRIPTION}`}
+        onInput={handleEditorInput}
+        onKeyDown={handleEditorKeyDown}
+        onPaste={handleEditorPaste}
+        onCopy={handleEditorCopy}
+      />
       <div className="prompt-card__toolbar">
         <div className="chat-composer__tools">
           <ComposerPlusMenu

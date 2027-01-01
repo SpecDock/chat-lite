@@ -186,7 +186,7 @@ export default function SettingsDialog({ user, onUserChange, onLogout, onClose, 
     <div className="modal-backdrop profile-backdrop" onPointerDown={event => {
       if (event.target === event.currentTarget && !(tab === 'logout' && logoutBusy)) onClose();
     }}>
-      <section ref={panelRef} className={`profile-modal settings-dialog${tab === 'skills' || tab === 'themes' ? ' settings-dialog--wide' : ''}`} role="dialog" aria-modal="true" aria-label="设置">
+      <section ref={panelRef} className="profile-modal settings-dialog" role="dialog" aria-modal="true" aria-label="设置">
         <header>
           <strong>设置</strong>
           <button type="button" className="icon-button" onClick={onClose} disabled={tab === 'logout' && logoutBusy} aria-label="关闭设置" title="关闭"><X size={19} /></button>

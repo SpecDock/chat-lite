@@ -2448,14 +2448,6 @@ input:focus, textarea:focus {
   outline-offset: 2px;
 }
 
-/* Keep the composer textarea inline with selected skill chips on the first row */
-.composer-input-line {
-  display: flex;
-  align-items: flex-start;
-  min-width: 0;
-}
-.composer-input-line > .prompt-card__field { flex: 1; min-width: 0; }
-
 .prompt-card__field {
   display: block;
   width: 100%;
@@ -2466,7 +2458,18 @@ input:focus, textarea:focus {
   border-radius: var(--radius-xl) var(--radius-xl) 0 0;
   padding: 10px 16px;
   background: transparent;
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   resize: none;
+  outline: none;
+}
+.prompt-card__field[contenteditable]:empty::before {
+  content: attr(data-placeholder);
+  color: var(--muted);
+  pointer-events: none;
 }
 
 .prompt-card__field:focus { box-shadow: none; }
