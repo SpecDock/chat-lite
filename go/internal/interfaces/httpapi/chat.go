@@ -18,6 +18,7 @@ import (
 	"chatlite/config"
 	"chatlite/internal/application/chat"
 	"chatlite/internal/application/rag"
+	"chatlite/internal/application/skills"
 	"chatlite/internal/application/storagequota"
 	"chatlite/internal/domain/visibility"
 	"chatlite/internal/infrastructure/authsec"
@@ -64,8 +65,10 @@ func (a *App) chat(w http.ResponseWriter, r *http.Request) {
 	defer lease.Release()
 	editID := strings.TrimSpace(httpx.AsString(body["editUserMessageId"]))
 	attachmentIDs := stringList(body["attachmentIds"], 4)
+	skillIDs := stringList(body["skillIds"], 12)
 	userInput := content
 	var userMessageID, assistantID, editMode string
+	var skillRefs []skills.Ref
 	var firstTurn bool
 	ctx := r.Context()
 	var assistantPersisted bool
@@ -108,6 +111,8 @@ func (a *App) chat(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		userInput = stripUserImageContent(content)
+		editSkills := append([]skills.Ref(nil), pair.User.Skills...)
+		skillRefs = editSkills
 		original := a.listMessageAttachments(ctx, pair.User.ID, conversationID, user.UserID)
 		if userInput == "" && len(original) == 0 {
 			httpx.Error(w, 400, "消息不能为空")
@@ -154,7 +159,7 @@ func (a *App) chat(w http.ResponseWriter, r *http.Request) {
 			}
 			userMessageID = idgen.NewID("msg")
 			assistantID = idgen.NewID("msg")
-			if err = a.insertMessage(ctx, userMessageID, user.UserID, conversationID, "user", a.userMessageContent(ctx, userInput, attachmentIDs), "completed"); err != nil {
+			if err = a.insertMessageWithSkills(ctx, userMessageID, user.UserID, conversationID, "user", a.userMessageContent(ctx, userInput, attachmentIDs), "completed", editSkills); err != nil {
 				a.discardClones(ctx, clones, user.UserID)
 				httpx.Error(w, 500, "服务器错误")
 				return
@@ -199,8 +204,14 @@ func (a *App) chat(w http.ResponseWriter, r *http.Request) {
 		}
 		userMessageID = idgen.NewID("msg")
 		assistantID = idgen.NewID("msg")
+		var skillErr error
+		skillRefs, skillErr = skills.ResolveInstalled(ctx, a.Pool, user.UserID, skillIDs)
+		if skillErr != nil {
+			httpx.Error(w, 400, "包含无效或未安装的技能")
+			return
+		}
 		stored := a.userMessageContent(ctx, userInput, attachmentIDs)
-		if err := a.insertMessage(ctx, userMessageID, user.UserID, conversationID, "user", stored, "completed"); err != nil {
+		if err := a.insertMessageWithSkills(ctx, userMessageID, user.UserID, conversationID, "user", stored, "completed", skillRefs); err != nil {
 			httpx.Error(w, 500, "服务器错误")
 			return
 		}
@@ -330,7 +341,7 @@ func (a *App) chat(w http.ResponseWriter, r *http.Request) {
 		log.Printf("[conversation-context] conversation=%s accepted_user=%s load_failed_snapshot_not_updated err=%v", conversationID, userMessageID, loadErr)
 		err = loadErr
 	} else {
-		err = chat.Run(runCtx, a.Pool, chat.Input{UserID: user.UserID, ConversationID: conversationID, CustomSystemPrompt: customPrompt, UserMessageID: userMessageID, AssistantMessageID: assistantID, UserInput: userInput, Summary: visibility.StripThinkBlocks(summary), ReasoningEffort: reasoningEffort(body), AttachmentIDs: attachmentIDs, History: history, Prior: prior, Saved: &saved, Persist: persist, Lease: lease}, func(event chat.Event) {
+		err = chat.Run(runCtx, a.Pool, chat.Input{UserID: user.UserID, ConversationID: conversationID, CustomSystemPrompt: customPrompt, UserMessageID: userMessageID, AssistantMessageID: assistantID, UserInput: userInput, Summary: visibility.StripThinkBlocks(summary), ReasoningEffort: reasoningEffort(body), AttachmentIDs: attachmentIDs, SkillRefs: skillRefs, History: history, Prior: prior, Saved: &saved, Persist: persist, Lease: lease}, func(event chat.Event) {
 			switch event.Type {
 			case "think":
 				appendThink(event.Text)
@@ -827,9 +838,13 @@ func (a *App) loadSummary(ctx context.Context, conversationID, userID string) st
 }
 
 func (a *App) insertMessage(ctx context.Context, id, userID, conversationID, role, content, status string) error {
+	return a.insertMessageWithSkills(ctx, id, userID, conversationID, role, content, status, nil)
+}
+
+func (a *App) insertMessageWithSkills(ctx context.Context, id, userID, conversationID, role, content, status string, refs []skills.Ref) error {
 	var prev string
 	_ = a.Pool.QueryRow(ctx, `SELECT created_at FROM messages WHERE conversation_id=$1 AND user_id=$2 ORDER BY created_at DESC LIMIT 1`, conversationID, userID).Scan(&prev)
-	_, err := a.Pool.Exec(ctx, `INSERT INTO messages (id,user_id,conversation_id,role,content,status,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)`, id, userID, conversationID, role, content, status, idgen.AfterISO(prev))
+	_, err := a.Pool.Exec(ctx, `INSERT INTO messages (id,user_id,conversation_id,role,content,status,skill_refs,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8)`, id, userID, conversationID, role, content, status, string(skills.MarshalRefs(refs)), idgen.AfterISO(prev))
 	if err == nil {
 		a.syncSearchDocument(ctx, id)
 	}

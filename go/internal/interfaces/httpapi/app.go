@@ -47,6 +47,7 @@ func (a *App) Register(mux *http.ServeMux) {
 	a.registerUsage(mux)
 	a.registerImages(mux)
 	a.registerEvents(mux)
+	a.registerSkills(mux)
 }
 
 func (a *App) requirePool(w http.ResponseWriter) (*pgxpool.Pool, bool) {

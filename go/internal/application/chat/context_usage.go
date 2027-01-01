@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -66,6 +67,18 @@ func measureContextUsage(payload map[string]any, sources []any) *ContextUsage {
 			source, _ = original[contextSourceKey].(string)
 		}
 		weight := messageTokens(msg)
+		// 技能定义块单独归入 Skills 统计，而不是算进普通消息。
+		skillWeight := 0
+		if text := messagePlainText(msg["content"]); strings.Contains(text, "<skill ") {
+			for _, block := range skillBlockRE.FindAllString(text, -1) {
+				skillWeight += estimateTokens(block)
+			}
+		}
+		if skillWeight > weight {
+			skillWeight = weight
+		}
+		weight -= skillWeight
+		b.Skills += skillWeight
 		switch role, _ := msg["role"].(string); {
 		case role == "system" || role == "developer":
 			b.System += weight

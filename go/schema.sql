@@ -109,6 +109,38 @@ CREATE TABLE IF NOT EXISTS messages (
 CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(user_id, conversation_id, created_at);
 
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS execution_cards JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS skill_refs JSONB NOT NULL DEFAULT '[]'::jsonb;
+
+-- 技能：全局只存一份定义；每个用户只保存引用与启用状态（引用计数销毁）。
+CREATE TABLE IF NOT EXISTS skills (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  instructions TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL CHECK (source IN ('builtin','github','user')),
+  owner_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  author_name TEXT NOT NULL DEFAULT '',
+  published BOOLEAN NOT NULL DEFAULT FALSE,
+  published_at TEXT,
+  market_visible BOOLEAN NOT NULL DEFAULT TRUE,
+  github_repo TEXT NOT NULL DEFAULT '',
+  github_stars INTEGER NOT NULL DEFAULT 0,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_skills_owner ON skills(owner_user_id);
+CREATE INDEX IF NOT EXISTS idx_skills_market ON skills(source, market_visible, published, sort_order);
+CREATE INDEX IF NOT EXISTS idx_skills_name ON skills(name);
+
+CREATE TABLE IF NOT EXISTS user_skills (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  skill_id TEXT NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  installed_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, skill_id)
+);
+CREATE INDEX IF NOT EXISTS idx_user_skills_skill ON user_skills(skill_id);
 
 -- Private application records; this database is never mounted into a worker.
 CREATE TABLE IF NOT EXISTS execution_records (

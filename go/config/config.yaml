@@ -78,3 +78,7 @@ rag:
   content_max_chars: ${RAG_CONTENT_MAX_CHARS}
   top_k: ${RAG_TOP_K}
   max_distance: ${RAG_MAX_DISTANCE}
+
+skills:
+  github_token: ${GITHUB_TOKEN}
+  github_query: ${SKILLS_GITHUB_QUERY}

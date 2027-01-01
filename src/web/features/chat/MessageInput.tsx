@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { reasoningEffort } from '../../shared/api/client';
+import { api, reasoningEffort } from '../../shared/api/client';
 import { gsap } from 'gsap';
-import { Check, ChevronDown, FolderOpen, X } from 'lucide-react';
+import { Check, ChevronDown, FileText, FolderOpen, X } from 'lucide-react';
 import { FileTypeIcon } from '../messages/fileTypeIcon';
-import type { AttachmentDTO } from '../../shared/types';
+import type { AttachmentDTO, MessageSkillRef } from '../../shared/types';
 import { UPLOAD_DESCRIPTION } from '../../shared/upload-types';
-import ImageUploader from './ImageUploader';
+import ComposerPlusMenu, { type ComposerSkillOption } from './ComposerPlusMenu';
 import ContextUsageIndicator from './ContextUsageIndicator';
 import type { ContextUsageState } from './useContextUsage';
+import './composer-skills.css';
 
 function reducedMotion() {
   return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -139,13 +140,107 @@ function ReasoningEffortSelect() {
   </>;
 }
 
-export default function MessageInput({ disabled, sending, refillText, refillKey, pending, onSend, onCancel, onImage, onRemoveImage, onPreviewImage, conversationId, contextUsage, onWorkspace }: { disabled?: boolean; sending?: boolean; refillText?: string; refillKey?: number; pending: AttachmentDTO[]; onSend: (text: string) => void; onCancel?: () => void; onImage: (file: File) => void | Promise<void>; onRemoveImage: (id: string) => void; onPreviewImage: (src: string, alt: string) => void; conversationId?: string; contextUsage: ContextUsageState; onWorkspace?: () => void }) {
+export default function MessageInput({ disabled, sending, refillText, refillKey, pending, onSend, onCancel, onImage, onRemoveImage, onPreviewImage, conversationId, contextUsage, onWorkspace }: { disabled?: boolean; sending?: boolean; refillText?: string; refillKey?: number; pending: AttachmentDTO[]; onSend: (text: string, skills: MessageSkillRef[]) => void; onCancel?: () => void; onImage: (file: File) => void | Promise<void>; onRemoveImage: (id: string) => void; onPreviewImage: (src: string, alt: string) => void; conversationId?: string; contextUsage: ContextUsageState; onWorkspace?: () => void }) {
   const [text, setText] = useState('');
   const [dragging, setDragging] = useState(false);
+  const [skills, setSkills] = useState<ComposerSkillOption[]>([]);
+  const [selectedSkills, setSelectedSkills] = useState<MessageSkillRef[]>([]);
+  const [slash, setSlash] = useState<{ start: number; query: string } | null>(null);
+  const [slashIndex, setSlashIndex] = useState(0);
+  const [slashPos, setSlashPos] = useState<{ left: number; width: number; bottom: number } | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const promptCardRef = useRef<HTMLDivElement | null>(null);
   const tweenRef = useRef<gsap.core.Tween | null>(null);
   const measuredRef = useRef(false);
   const hasContent = Boolean(text.trim() || pending.length);
+
+  const refreshSkills = useCallback(async () => {
+    try {
+      const payload = await api.skills();
+      const next = payload.installed
+        .filter(skill => skill.installed && skill.enabled)
+        .map(skill => ({ id: skill.id, name: skill.name, description: skill.description }));
+      setSkills(next);
+      setSelectedSkills(current => current.filter(ref => next.some(skill => skill.id === ref.id)));
+    } catch {
+      /* 离线或未登录时保持现有列表 */
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshSkills();
+    const onChange = () => { void refreshSkills(); };
+    window.addEventListener('chat-lite-skills-changed', onChange);
+    window.addEventListener('focus', onChange);
+    return () => {
+      window.removeEventListener('chat-lite-skills-changed', onChange);
+      window.removeEventListener('focus', onChange);
+    };
+  }, [refreshSkills]);
+
+  const filteredSkills = slash
+    ? skills.filter(skill => {
+      const q = slash.query.trim().toLowerCase();
+      if (!q) return true;
+      return skill.name.toLowerCase().includes(q) || skill.description.toLowerCase().includes(q);
+    })
+    : [];
+
+  useEffect(() => {
+    setSlashIndex(0);
+  }, [slash?.query]);
+
+  const placeSlash = useCallback(() => {
+    const card = promptCardRef.current;
+    if (!card) return;
+    const rect = card.getBoundingClientRect();
+    const width = Math.min(rect.width, 620);
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+    setSlashPos({ left, width, bottom: Math.max(8, window.innerHeight - rect.top + 8) });
+  }, []);
+
+  useEffect(() => {
+    if (!slash) { setSlashPos(null); return; }
+    placeSlash();
+    window.addEventListener('resize', placeSlash);
+    window.visualViewport?.addEventListener('resize', placeSlash);
+    return () => {
+      window.removeEventListener('resize', placeSlash);
+      window.visualViewport?.removeEventListener('resize', placeSlash);
+    };
+  }, [slash !== null, placeSlash]);
+
+  const addSkill = (skill: ComposerSkillOption) => {
+    setSelectedSkills(current => current.some(ref => ref.id === skill.id) ? current : [...current, { id: skill.id, name: skill.name }]);
+  };
+
+  const removeSkill = (id: string) => {
+    setSelectedSkills(current => current.filter(ref => ref.id !== id));
+  };
+
+  const updateSlash = (value: string, caret: number) => {
+    if (caret !== value.length) { setSlash(null); return; }
+    const before = value.slice(0, caret);
+    const match = /(^|\s)\/([^\s/]*)$/.exec(before);
+    if (!match) { setSlash(null); return; }
+    setSlash({ start: caret - match[2].length - 1, query: match[2] });
+  };
+
+  const chooseSlashSkill = (skill: ComposerSkillOption) => {
+    if (!slash) return;
+    const caret = textareaRef.current?.selectionStart ?? text.length;
+    const next = text.slice(0, slash.start) + text.slice(caret);
+    setText(next);
+    addSkill(skill);
+    setSlash(null);
+    window.requestAnimationFrame(() => {
+      const node = textareaRef.current;
+      if (!node) return;
+      node.focus();
+      const pos = slash.start;
+      node.setSelectionRange(pos, pos);
+    });
+  };
   useEffect(() => {
     if (refillText !== undefined) setText(refillText);
   }, [refillText, refillKey]);
@@ -232,7 +327,12 @@ export default function MessageInput({ disabled, sending, refillText, refillKey,
   const submit = () => {
     if (sending) { onCancel?.(); return; }
     const v = text.trim();
-    if (v || pending.length) { onSend(v); setText(''); }
+    if (v || pending.length) {
+      onSend(v, selectedSkills);
+      setText('');
+      setSelectedSkills([]);
+      setSlash(null);
+    }
   };
   return <form
     className={dragging ? 'composer chat-composer dragging' : 'composer chat-composer'}
@@ -257,7 +357,14 @@ export default function MessageInput({ disabled, sending, refillText, refillKey,
         <span>×</span>
       </button>;
     })}</div>}
-    <div className="prompt-card">
+    <div className="prompt-card" ref={promptCardRef}>
+      {selectedSkills.length > 0 && <div className="composer-skills" aria-label="已选择技能">
+        {selectedSkills.map(skill => <span className="composer-skill-chip" key={skill.id}>
+          <FileText size={13} aria-hidden="true" />
+          <span className="composer-skill-chip__name">{skill.name}</span>
+          <button type="button" className="composer-skill-chip__remove" aria-label={`移除技能 ${skill.name}`} title="移除技能" onClick={() => removeSkill(skill.id)}><X size={11} aria-hidden="true" /></button>
+        </span>)}
+      </div>}
       <textarea
         ref={textareaRef}
         className="prompt-card__field chat-prompt"
@@ -266,12 +373,41 @@ export default function MessageInput({ disabled, sending, refillText, refillKey,
         placeholder={`输入消息，或粘贴/拖入${UPLOAD_DESCRIPTION}`}
         value={text}
         disabled={disabled && !sending}
-        onChange={e => setText(e.target.value)}
-        onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !sending) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }}
+        onChange={e => { const value = e.target.value; setText(value); updateSlash(value, e.target.selectionStart ?? value.length); }}
+        onKeyDown={e => {
+          if (slash) {
+            if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setSlash(null); return; }
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault();
+              if (filteredSkills.length > 0) setSlashIndex(index => (index + (e.key === 'ArrowDown' ? 1 : -1) + filteredSkills.length) % filteredSkills.length);
+              return;
+            }
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              const chosen = filteredSkills[Math.min(slashIndex, filteredSkills.length - 1)];
+              if (chosen) chooseSlashSkill(chosen);
+              else if (!sending) e.currentTarget.form?.requestSubmit();
+              return;
+            }
+          }
+          if (e.key === 'Backspace' && text === '' && selectedSkills.length > 0) {
+            e.preventDefault();
+            setSelectedSkills(current => current.slice(0, -1));
+            return;
+          }
+          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !sending) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); }
+        }}
       />
       <div className="prompt-card__toolbar">
         <div className="chat-composer__tools">
-          <ImageUploader onFile={onImage} />
+          <ComposerPlusMenu
+            disabled={disabled && !sending}
+            skills={skills}
+            selectedSkillIds={selectedSkills.map(skill => skill.id)}
+            onFile={onImage}
+            onSelectSkill={addSkill}
+            onManageSkills={() => window.dispatchEvent(new Event('chat-lite-open-skills'))}
+          />
           <button type="button" className="workspace-trigger" onClick={onWorkspace || (() => window.dispatchEvent(new Event('chat-lite-open-workspace')))}><FolderOpen size={16} aria-hidden="true" /><span>工作区</span></button>
         </div>
         <div className="chat-composer__actions">
@@ -281,5 +417,32 @@ export default function MessageInput({ disabled, sending, refillText, refillKey,
         </div>
       </div>
     </div>
+    {slash && createPortal(<div
+      className="composer-slash-menu"
+      role="listbox"
+      aria-label="选择技能"
+      style={slashPos ? { left: slashPos.left, width: slashPos.width, bottom: slashPos.bottom } : { visibility: 'hidden' }}
+    >
+      <div className="composer-slash-menu__head">技能</div>
+      <div className="composer-slash-menu__list">
+        {filteredSkills.length === 0
+          ? <p className="composer-menu__empty">没有匹配的技能</p>
+          : filteredSkills.map((skill, index) => <button
+            key={skill.id}
+            type="button"
+            role="option"
+            aria-selected={index === slashIndex}
+            className={`composer-slash-item${index === slashIndex ? ' is-active' : ''}`}
+            onPointerMove={() => setSlashIndex(index)}
+            onMouseDown={event => event.preventDefault()}
+            onClick={() => chooseSlashSkill(skill)}
+          >
+            <FileText size={15} aria-hidden="true" />
+            <strong>{skill.name}</strong>
+            <small>{skill.description || '暂无描述'}</small>
+            {selectedSkills.some(ref => ref.id === skill.id) && <Check size={14} aria-hidden="true" />}
+          </button>)}
+      </div>
+    </div>, document.body)}
   </form>;
 }

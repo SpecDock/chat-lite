@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import type { AttachmentDTO, ConversationDTO, MessageDTO, SearchMessageResultDTO, UserDTO, WorkspaceFilesDTO } from '../../shared/types';
+import type { AttachmentDTO, ConversationDTO, MessageDTO, MessageSkillRef, SearchMessageResultDTO, UserDTO, WorkspaceFilesDTO } from '../../shared/types';
 import { api, reasoningEffort, streamChat, type ChatStreamData } from '../../shared/api/client';
 import ConversationList from './ConversationList';
 import ConversationSearch from './ConversationSearch';
@@ -524,6 +524,7 @@ type StreamOptions = {
   conversationId?: string;
   text: string;
   attachmentIds: string[];
+  skills: MessageSkillRef[];
   reasoningEffort: ReturnType<typeof reasoningEffort>;
   editUserMessageId?: string;
   tempAssistantId: string;
@@ -1718,7 +1719,7 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
     let thinkClosed = false;
 
     try {
-      await streamChat(options.conversationId, options.text, options.attachmentIds, options.reasoningEffort, (...[event, data]) => {
+      await streamChat(options.conversationId, options.text, options.attachmentIds, options.skills.map(skill => skill.id), options.reasoningEffort, (...[event, data]) => {
       if (options.task.controller.signal.aborted) return;
       const isTerminal = event === 'done' || event === 'cancelled' || event === 'error';
       if (options.task.cancelRequested && !isTerminal && event !== 'meta') return;
@@ -1850,7 +1851,7 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
     }
   }
 
-  async function send(text: string) {
+  async function send(text: string, skills: MessageSkillRef[] = []) {
     let targetKey = currentRef.current || EMPTY_CONVERSATION_KEY;
     let conversationId = conversationIdForKey(targetKey);
     const targetMessages = messagesByConversation[targetKey] || [];
@@ -1871,7 +1872,7 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
     setPendingByConversation(cache => ({ ...cache, [targetKey]: [] }));
     const userText = text.trim();
     const now = new Date().toISOString();
-    const tempUser: MessageDTO = { id: crypto.randomUUID(), conversation_id: conversationId || '', role: 'user', content: userText, attachments, status: 'completed', created_at: now };
+    const tempUser: MessageDTO = { id: crypto.randomUUID(), conversation_id: conversationId || '', role: 'user', content: userText, attachments, skills: skills.length ? skills : undefined, status: 'completed', created_at: now };
     const tempAssistant: MessageDTO = { id: crypto.randomUUID(), conversation_id: conversationId || '', role: 'assistant', content: '', status: 'streaming', created_at: now };
     const task: ActiveTask = {
       controller,
@@ -1909,6 +1910,7 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
         conversationId,
         text: userText,
         attachmentIds: attachments.map(attachment => attachment.id),
+        skills,
         reasoningEffort: effort,
         tempAssistantId: tempAssistant.id,
         task,
@@ -2018,6 +2020,7 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
         conversationId: targetKey,
         text: editedText,
         attachmentIds: [],
+        skills: message.skills || [],
         reasoningEffort: effort,
         editUserMessageId: message.id,
         tempAssistantId: tempAssistant.id,

@@ -1,0 +1,397 @@
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  Check, Download, FileText, Loader2, Pencil, Plus, RefreshCw, Trash2, Undo2, Upload, X,
+} from 'lucide-react';
+import { api } from '../../shared/api/client';
+import type { SkillDTO, SkillPayload } from '../../shared/types';
+import './skills.css';
+
+type SkillsTab = 'market' | 'installed' | 'mine';
+type DialogState = { type: 'create' } | { type: 'edit'; skill: SkillDTO } | { type: 'publish' } | null;
+
+export const SKILLS_CHANGED_EVENT = 'chat-lite-skills-changed';
+
+function notifySkillsChanged() {
+  window.dispatchEvent(new Event(SKILLS_CHANGED_EVENT));
+}
+
+const NAME_RE = /^[a-z0-9][a-z0-9-]{0,49}$/;
+
+function sourceLabel(skill: SkillDTO) {
+  if (skill.source === 'builtin') return '内置';
+  if (skill.source === 'github') return skill.githubRepo ? `GitHub · ${skill.githubRepo}` : 'GitHub';
+  return skill.owned ? '我的' : '用户贡献';
+}
+
+function SkillIcon({ size = 18 }: { size?: number }) {
+  return <span className="skill-icon" aria-hidden="true"><FileText size={size} /></span>;
+}
+
+function SkillRow({ skill, children, meta, description }: { skill: SkillDTO; children?: React.ReactNode; meta?: React.ReactNode; description?: boolean }) {
+  return <div className="skill-row">
+    <SkillIcon />
+    <div className="skill-row__main">
+      <div className="skill-row__title">
+        <strong>{skill.name}</strong>
+        <span className={`skill-tag skill-tag--${skill.source}`}>{sourceLabel(skill)}</span>
+        {meta}
+      </div>
+      <p className="skill-row__desc">{description === false ? '' : (skill.description || '暂无描述')}</p>
+    </div>
+    <div className="skill-row__actions">{children}</div>
+  </div>;
+}
+
+function SkillEditorDialog({ mode, initial, onClose, onSubmit }: {
+  mode: 'create' | 'edit';
+  initial?: SkillDTO;
+  onClose: () => void;
+  onSubmit: (values: { name: string; description: string; instructions: string }) => Promise<void>;
+}) {
+  const [name, setName] = useState(initial?.name || '');
+  const [description, setDescription] = useState(initial?.description || '');
+  const [instructions, setInstructions] = useState(initial?.instructions || '');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const titleId = 'skill-editor-title';
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !busy) {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown, true);
+    window.requestAnimationFrame(() => nameRef.current?.focus());
+    return () => document.removeEventListener('keydown', onKeyDown, true);
+  }, [busy, onClose]);
+
+  const nameValid = NAME_RE.test(name.trim());
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    const trimmedName = name.trim();
+    if (!trimmedName) return setError('请填写技能名称');
+    if (!nameValid) return setError('仅小写字母、数字和连字符（-），需以字母或数字开头，最长 50 个字符');
+    if (description.length > 500) return setError('描述不能超过 500 个字符');
+    if (instructions.length > 8000) return setError('指令不能超过 8000 个字符');
+    setBusy(true);
+    setError('');
+    try {
+      await onSubmit({ name: trimmedName, description: description.trim(), instructions: instructions.trim() });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '保存失败');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return createPortal(
+    <div className="skill-modal-backdrop" role="presentation" onPointerDown={event => { if (event.target === event.currentTarget && !busy) onClose(); }}>
+      <form className="skill-modal" role="dialog" aria-modal="true" aria-labelledby={titleId} onSubmit={submit} onPointerDown={event => event.stopPropagation()}>
+        <header className="skill-modal__head">
+          <h2 id={titleId}>{mode === 'create' ? '编写技能' : '编辑技能'}</h2>
+          <button type="button" className="skill-modal__close" onClick={onClose} disabled={busy} aria-label="关闭"><X size={18} /></button>
+        </header>
+        <div className="skill-modal__body">
+          <label className="skill-field">
+            <span>技能名称</span>
+            <div className="skill-field__input">
+              <input ref={nameRef} type="text" value={name} maxLength={50} placeholder="weekly-status-report" onChange={event => { setName(event.target.value); setError(''); }} />
+              <em>{name.length}/50</em>
+            </div>
+            <small>仅小写字母、数字和连字符（-），需以字母或数字开头。例：weekly-status-report</small>
+          </label>
+          <label className="skill-field">
+            <span>描述</span>
+            <div className="skill-field__input skill-field__input--area">
+              <textarea rows={3} value={description} maxLength={500} placeholder="从近期工作中生成每周状态报告。当被要求提供更新或进度摘要时使用。" onChange={event => { setDescription(event.target.value); setError(''); }} />
+              <em>{description.length}/500</em>
+            </div>
+          </label>
+          <label className="skill-field">
+            <span>指令</span>
+            <div className="skill-field__input skill-field__input--area skill-field__input--tall">
+              <textarea rows={7} value={instructions} maxLength={8000} placeholder="将近期工作总结为三部分：成果、阻碍和下一步。保持专业但不僵硬的语调…" onChange={event => { setInstructions(event.target.value); setError(''); }} />
+              <em>{instructions.length}/8000</em>
+            </div>
+          </label>
+          {error && <p className="skill-form-error" role="alert">{error}</p>}
+        </div>
+        <footer className="skill-modal__foot">
+          <button type="button" className="skill-btn" onClick={onClose} disabled={busy}>取消</button>
+          <button type="submit" className="skill-btn skill-btn--primary" disabled={busy || !name.trim()}>
+            {busy ? <Loader2 size={14} className="skill-spin" aria-hidden="true" /> : null}
+            {mode === 'create' ? '创建技能' : '保存修改'}
+          </button>
+        </footer>
+      </form>
+    </div>,
+    document.body,
+  );
+}
+
+function SkillPublishDialog({ candidates, onClose, onSubmit }: {
+  candidates: SkillDTO[];
+  onClose: () => void;
+  onSubmit: (id: string, authorName: string) => Promise<void>;
+}) {
+  const [selectedId, setSelectedId] = useState(candidates[0]?.id || '');
+  const [authorName, setAuthorName] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const titleId = 'skill-publish-title';
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !busy) {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => document.removeEventListener('keydown', onKeyDown, true);
+  }, [busy, onClose]);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    if (!selectedId) return setError('请选择要发布的技能');
+    if (authorName.trim().length > 40) return setError('贡献者名称不能超过 40 个字符');
+    setBusy(true);
+    setError('');
+    try {
+      await onSubmit(selectedId, authorName.trim());
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '发布失败');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return createPortal(
+    <div className="skill-modal-backdrop" role="presentation" onPointerDown={event => { if (event.target === event.currentTarget && !busy) onClose(); }}>
+      <form className="skill-modal skill-modal--narrow" role="dialog" aria-modal="true" aria-labelledby={titleId} onSubmit={submit} onPointerDown={event => event.stopPropagation()}>
+        <header className="skill-modal__head">
+          <h2 id={titleId}>发布技能到市场</h2>
+          <button type="button" className="skill-modal__close" onClick={onClose} disabled={busy} aria-label="关闭"><X size={18} /></button>
+        </header>
+        <div className="skill-modal__body">
+          <div className="skill-field">
+            <span>选择要发布的技能</span>
+            {candidates.length === 0 ? <p className="skill-publish-empty">你还没有未发布的自建技能，请先在「我的」或通过「创建」新建技能。</p> : <div className="skill-publish-list" role="radiogroup" aria-label="选择要发布的技能">
+              {candidates.map(skill => <button
+                key={skill.id}
+                type="button"
+                role="radio"
+                aria-checked={selectedId === skill.id}
+                className={`skill-publish-item${selectedId === skill.id ? ' is-selected' : ''}`}
+                onClick={() => { setSelectedId(skill.id); setError(''); }}
+              >
+                <span className="skill-publish-item__radio" aria-hidden="true">{selectedId === skill.id ? <Check size={12} /> : null}</span>
+                <span className="skill-publish-item__text">
+                  <strong>{skill.name}</strong>
+                  <small>{skill.description || '暂无描述'}</small>
+                </span>
+              </button>)}
+            </div>}
+          </div>
+          <label className="skill-field">
+            <span>贡献者名称（可选）</span>
+            <div className="skill-field__input">
+              <input type="text" value={authorName} maxLength={40} placeholder="匿名" onChange={event => { setAuthorName(event.target.value); setError(''); }} />
+              <em>{authorName.length}/40</em>
+            </div>
+            <small>留空默认显示为“匿名”，填写后将作为贡献者显示在技能市场。</small>
+          </label>
+          {error && <p className="skill-form-error" role="alert">{error}</p>}
+        </div>
+        <footer className="skill-modal__foot">
+          <button type="button" className="skill-btn" onClick={onClose} disabled={busy}>取消</button>
+          <button type="submit" className="skill-btn skill-btn--primary" disabled={busy || candidates.length === 0}>
+            {busy ? <Loader2 size={14} className="skill-spin" aria-hidden="true" /> : <Upload size={14} aria-hidden="true" />}
+            发布
+          </button>
+        </footer>
+      </form>
+    </div>,
+    document.body,
+  );
+}
+
+export default function SkillsPanel() {
+  const [tab, setTab] = useState<SkillsTab>('market');
+  const [data, setData] = useState<SkillPayload | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<DialogState>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [notice, setNotice] = useState('');
+  const noticeTimer = useRef<number | null>(null);
+
+  const refresh = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    try {
+      const payload = await api.skills();
+      setData(payload);
+      setError('');
+      notifySkillsChanged();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '技能读取失败');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+    return () => {
+      if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current);
+    };
+  }, [refresh]);
+
+  useEffect(() => {
+    if (!notice) return;
+    if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current);
+    noticeTimer.current = window.setTimeout(() => setNotice(''), 2200);
+  }, [notice]);
+
+  const run = async (id: string, action: () => Promise<unknown>, okText?: string) => {
+    if (busyId) return;
+    setBusyId(id);
+    setError('');
+    try {
+      await action();
+      await refresh(true);
+      if (okText) setNotice(okText);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '操作失败');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const toggleEnabled = (skill: SkillDTO) => run(skill.id, () => api.toggleSkill(skill.id, !skill.enabled));
+  const install = (skill: SkillDTO) => run(skill.id, () => api.installSkill(skill.id), '已安装');
+  const uninstall = (skill: SkillDTO) => run(skill.id, () => api.uninstallSkill(skill.id), '已卸载');
+  const unpublish = (skill: SkillDTO) => run(skill.id, () => api.unpublishSkill(skill.id), '已从市场撤回');
+  const removeMine = (skill: SkillDTO) => {
+    setConfirmDeleteId(null);
+    void run(skill.id, () => api.deleteSkill(skill.id), '已删除');
+  };
+
+  const unpublished = (data?.mine || []).filter(skill => !skill.published);
+  const selectedTab = tab;
+
+  const renderMarket = () => <>
+    <section className="skill-section">
+      <div className="skill-section__head">
+        <h3>GitHub 热门技能</h3>
+        <span>按关键词与 Star 每日更新前 30 个</span>
+      </div>
+      {(data?.marketGithub || []).length === 0 ? <p className="skill-empty">暂无 GitHub 技能，后台同步完成后会自动出现。</p> : <div className="skill-list">
+        {data?.marketGithub.map(skill => <SkillRow key={skill.id} skill={skill} meta={<span className="skill-meta">{skill.githubStars ? `★ ${skill.githubStars}` : ''}</span>}>
+          {skill.installed
+            ? <span className="skill-installed-flag"><Check size={13} aria-hidden="true" />已安装</span>
+            : <button type="button" className="skill-btn skill-btn--primary skill-btn--sm" disabled={busyId === skill.id} onClick={() => { void install(skill); }}>{busyId === skill.id ? <Loader2 size={13} className="skill-spin" aria-hidden="true" /> : <Download size={13} aria-hidden="true" />}安装</button>}
+        </SkillRow>)}
+      </div>}
+    </section>
+    <section className="skill-section">
+      <div className="skill-section__head">
+        <h3>用户贡献</h3>
+        <span>其他用户发布到技能市场的技能</span>
+      </div>
+      {(data?.marketContributed || []).length === 0 ? <p className="skill-empty">还没有用户贡献的技能。</p> : <div className="skill-list">
+        {data?.marketContributed.map(skill => <SkillRow
+          key={skill.id}
+          skill={skill}
+          meta={<span className="skill-meta">贡献者：{skill.authorName || '匿名'}{skill.owned ? ' · 我发布的' : ''}</span>}
+        >
+          {skill.installed
+            ? <span className="skill-installed-flag"><Check size={13} aria-hidden="true" />已安装</span>
+            : <button type="button" className="skill-btn skill-btn--primary skill-btn--sm" disabled={busyId === skill.id} onClick={() => { void install(skill); }}>{busyId === skill.id ? <Loader2 size={13} className="skill-spin" aria-hidden="true" /> : <Download size={13} aria-hidden="true" />}安装</button>}
+        </SkillRow>)}
+      </div>}
+    </section>
+  </>;
+
+  const renderInstalled = () => (data?.installed || []).length === 0
+    ? <p className="skill-empty">还没有安装任何技能，去「技能市场」看看吧。</p>
+    : <div className="skill-list">
+      {data?.installed.map(skill => <SkillRow key={skill.id} skill={skill} meta={skill.builtin ? <span className="skill-meta">默认安装，可停用但不能删除</span> : undefined}>
+        <label className="skill-switch" title={skill.enabled ? '点击停用' : '点击启用'}>
+          <input type="checkbox" checked={skill.enabled} disabled={busyId === skill.id} onChange={() => { void toggleEnabled(skill); }} aria-label={`${skill.enabled ? '停用' : '启用'} ${skill.name}`} />
+          <span aria-hidden="true" />
+        </label>
+        {!skill.builtin && <button type="button" className="skill-btn skill-btn--sm skill-btn--ghost" disabled={busyId === skill.id} onClick={() => { void uninstall(skill); }}>卸载</button>}
+      </SkillRow>)}
+    </div>;
+
+  const renderMine = () => (data?.mine || []).length === 0
+    ? <p className="skill-empty">你还没有创建技能。点击右上角「创建」，或选中内置“skill-creator”后在对话里让助手帮你创建。</p>
+    : <div className="skill-list">
+      {data?.mine.map(skill => <SkillRow
+        key={skill.id}
+        skill={skill}
+        meta={<>{skill.published && <span className="skill-meta skill-meta--ok"><Check size={12} aria-hidden="true" />已发布 · 贡献者：{skill.authorName || '匿名'}</span>}{!skill.installed && <span className="skill-meta">未安装</span>}</>}
+      >
+        <button type="button" className="skill-btn skill-btn--sm skill-btn--ghost" disabled={busyId === skill.id} onClick={() => setDialog({ type: 'edit', skill })}><Pencil size={13} aria-hidden="true" />编辑</button>
+        {skill.published
+          ? <button type="button" className="skill-btn skill-btn--sm skill-btn--ghost" disabled={busyId === skill.id} onClick={() => { void unpublish(skill); }}><Undo2 size={13} aria-hidden="true" />撤回</button>
+          : <button type="button" className="skill-btn skill-btn--sm skill-btn--ghost" disabled={busyId === skill.id} onClick={() => setDialog({ type: 'publish' })}><Upload size={13} aria-hidden="true" />发布</button>}
+        {confirmDeleteId === skill.id
+          ? <button type="button" className="skill-btn skill-btn--sm skill-btn--danger" disabled={busyId === skill.id} onClick={() => removeMine(skill)}>确认删除</button>
+          : <button type="button" className="skill-btn skill-btn--sm skill-btn--ghost" disabled={busyId === skill.id} onClick={() => setConfirmDeleteId(skill.id)}><Trash2 size={13} aria-hidden="true" />删除</button>}
+      </SkillRow>)}
+    </div>;
+
+  return <div className="skills-panel">
+    <div className="skills-panel__head">
+      <div className="skills-tabs" role="tablist" aria-label="技能分类">
+        {([['market', '技能市场'], ['installed', '已安装'], ['mine', '我的']] as const).map(([value, label]) => <button
+          key={value}
+          type="button"
+          role="tab"
+          aria-selected={selectedTab === value}
+          className={`skills-tab${selectedTab === value ? ' is-active' : ''}`}
+          onClick={() => setTab(value)}
+        >{label}</button>)}
+      </div>
+      <div className="skills-actions">
+        <button type="button" className="skill-btn skills-actions__create" onClick={() => setDialog({ type: 'create' })}><Plus size={14} aria-hidden="true" />创建</button>
+        <button type="button" className="skill-btn skills-actions__publish" onClick={() => setDialog({ type: 'publish' })}><Upload size={14} aria-hidden="true" />发布</button>
+      </div>
+    </div>
+    {error && <p className="skill-error" role="alert">{error}</p>}
+    {notice && <p className="skill-notice" role="status">{notice}</p>}
+    <div className="skills-panel__body">
+      {loading && !data ? <p className="skill-empty"><Loader2 size={15} className="skill-spin" aria-hidden="true" /> 正在读取技能…</p> : selectedTab === 'market' ? renderMarket() : selectedTab === 'installed' ? renderInstalled() : renderMine()}
+    </div>
+    {dialog?.type === 'create' && <SkillEditorDialog mode="create" onClose={() => setDialog(null)} onSubmit={async values => {
+      await api.createSkill(values);
+      setDialog(null);
+      setTab('mine');
+      await refresh(true);
+      setNotice('技能已创建并自动安装');
+    }} />}
+    {dialog?.type === 'edit' && <SkillEditorDialog mode="edit" initial={dialog.skill} onClose={() => setDialog(null)} onSubmit={async values => {
+      await api.updateSkill(dialog.skill.id, values);
+      setDialog(null);
+      await refresh(true);
+      setNotice('技能已更新');
+    }} />}
+    {dialog?.type === 'publish' && <SkillPublishDialog candidates={unpublished} onClose={() => setDialog(null)} onSubmit={async (id, authorName) => {
+      await api.publishSkill(id, authorName);
+      setDialog(null);
+      await refresh(true);
+      setNotice('已发布到技能市场');
+    }} />}
+  </div>;
+}

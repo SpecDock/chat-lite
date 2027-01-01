@@ -533,3 +533,12 @@
 @media (prefers-reduced-motion: reduce) {
   .settings-dialog__nav button { transition: none; }
 }
+
+/* Wider settings dialog for the skills tab */
+.profile-modal.settings-dialog.settings-dialog--wide {
+  width: min(1040px, calc(100vw - 32px));
+}
+
+@media (max-width: 640px) {
+  .profile-modal.settings-dialog.settings-dialog--wide { width: calc(100vw - 16px); }
+}

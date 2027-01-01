@@ -1,4 +1,4 @@
-import type { AttachmentDTO, ContextUsage, ConversationDTO, ExecutionCardDTO, MessageDTO, PersonalizationDTO, SearchMessagesResponseDTO, UsageDTO, UserDTO, WorkspaceFilesDTO } from '../types';
+import type { AttachmentDTO, ContextUsage, ConversationDTO, ExecutionCardDTO, MessageDTO, PersonalizationDTO, SearchMessagesResponseDTO, SkillDTO, SkillPayload, UsageDTO, UserDTO, WorkspaceFilesDTO } from '../types';
 
 async function parse<T>(res: Response): Promise<T> {
   const data = await res.json().catch(() => ({}));
@@ -93,7 +93,16 @@ export const api = {
     for (const image of input.images) body.append('images', image);
     return fetch('/api/studio/images', { method: 'POST', credentials: 'include', body }).then(parseStudio);
   },
-  deleteStudioImage: (id: string) => fetch(`/api/studio/images/${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'include' }).then(parseStudio)
+  deleteStudioImage: (id: string) => fetch(`/api/studio/images/${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'include' }).then(parseStudio),
+  skills: () => fetch('/api/skills', { credentials: 'include', cache: 'no-store' }).then(r => parse<SkillPayload>(r)),
+  createSkill: (body: { name: string; description: string; instructions: string }) => fetch('/api/skills', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(r => parse<{ ok: boolean; id: string; skill: SkillDTO }>(r)),
+  updateSkill: (id: string, body: { name: string; description: string; instructions: string }) => fetch(`/api/skills/${encodeURIComponent(id)}`, { method: 'PUT', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(r => parse<{ ok: boolean; skill: SkillDTO }>(r)),
+  deleteSkill: (id: string) => fetch(`/api/skills/${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'include' }).then(r => parse<{ ok: boolean }>(r)),
+  installSkill: (id: string) => fetch(`/api/skills/${encodeURIComponent(id)}/install`, { method: 'POST', credentials: 'include' }).then(r => parse<{ ok: boolean }>(r)),
+  uninstallSkill: (id: string) => fetch(`/api/skills/${encodeURIComponent(id)}/install`, { method: 'DELETE', credentials: 'include' }).then(r => parse<{ ok: boolean }>(r)),
+  toggleSkill: (id: string, enabled: boolean) => fetch(`/api/skills/${encodeURIComponent(id)}/install`, { method: 'PATCH', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ enabled }) }).then(r => parse<{ ok: boolean }>(r)),
+  publishSkill: (id: string, authorName: string) => fetch(`/api/skills/${encodeURIComponent(id)}/publish`, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ authorName }) }).then(r => parse<{ ok: boolean }>(r)),
+  unpublishSkill: (id: string) => fetch(`/api/skills/${encodeURIComponent(id)}/unpublish`, { method: 'POST', credentials: 'include' }).then(r => parse<{ ok: boolean }>(r))
 };
 
 export type ChatStreamData = Partial<ExecutionCardDTO> & {
@@ -118,9 +127,9 @@ export function reasoningEffort() {
   return 'high';
 }
 
-export async function streamChat(conversationId: string | undefined, message: string, attachmentIds: string[], effort: ReturnType<typeof reasoningEffort>, onEvent: (...event: ChatStreamEvent) => void, signal?: AbortSignal, editUserMessageId?: string) {
+export async function streamChat(conversationId: string | undefined, message: string, attachmentIds: string[], skillIds: string[], effort: ReturnType<typeof reasoningEffort>, onEvent: (...event: ChatStreamEvent) => void, signal?: AbortSignal, editUserMessageId?: string) {
   conversationId = requireConversationId(conversationId);
-  const body = { conversationId, content: message, attachmentIds, reasoningEffort: effort, ...(editUserMessageId ? { editUserMessageId } : {}) };
+  const body = { conversationId, content: message, attachmentIds, skillIds, reasoningEffort: effort, ...(editUserMessageId ? { editUserMessageId } : {}) };
   const res = await fetch('/api/chat', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json', 'X-Conversation-ID': conversationId }, body: JSON.stringify(body), signal });
   if (!res.ok || !res.body) throw new Error((await res.json().catch(() => ({}))).error || '发送失败');
   const reader = res.body.getReader();

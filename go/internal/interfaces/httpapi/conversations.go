@@ -15,6 +15,7 @@ import (
 
 	"chatlite/internal/application/chat"
 	"chatlite/internal/application/rag"
+	"chatlite/internal/application/skills"
 	"chatlite/internal/application/uploads"
 	"chatlite/internal/infrastructure/sandbox"
 	"chatlite/internal/infrastructure/storage"
@@ -39,7 +40,8 @@ type messageDTO struct {
 	Status         string               `json:"status"`
 	CreatedAt      string               `json:"created_at"`
 	ExecutionCards []chat.ExecutionCard `json:"executionCards"`
-	Attachments    []uploads.Attachment `json:"attachments,omitempty"`
+	Skills         []skills.Ref          `json:"skills,omitempty"`
+	Attachments    []uploads.Attachment  `json:"attachments,omitempty"`
 }
 
 type messagePair struct {
@@ -244,7 +246,7 @@ func (a *App) deleteConversationRoute(w http.ResponseWriter, r *http.Request) {
 
 const messagePageSize = 6
 
-const messageListSQL = `SELECT id,conversation_id,role,content,status,created_at,execution_cards,
+const messageListSQL = `SELECT id,conversation_id,role,content,status,created_at,execution_cards,skill_refs,
 	COALESCE((SELECT jsonb_agg(jsonb_build_object(
 		'id', a.id, 'original_name', COALESCE(NULLIF(a.original_name,''), a.id),
 		'public_path', a.public_path, 'mime_type', a.mime_type, 'size', a.size, 'created_at', a.created_at
@@ -394,14 +396,16 @@ func (a *App) aroundMessagePage(ctx context.Context, conversationID, userID stri
 
 func (a *App) findConversationMessage(ctx context.Context, conversationID, userID, messageID string) (*messageDTO, error) {
 	var item messageDTO
+	var rawSkills []byte
 	err := a.Pool.QueryRow(ctx, messageListSQL+` WHERE id=$1 AND conversation_id=$2 AND user_id=$3`, messageID, conversationID, userID).
-		Scan(&item.ID, &item.ConversationID, &item.Role, &item.Content, &item.Status, &item.CreatedAt, &item.ExecutionCards, &item.Attachments)
+		Scan(&item.ID, &item.ConversationID, &item.Role, &item.Content, &item.Status, &item.CreatedAt, &item.ExecutionCards, &rawSkills, &item.Attachments)
 	if err == pgx.ErrNoRows {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	item.Skills = skills.ParseRefs(rawSkills)
 	return &item, nil
 }
 
@@ -414,9 +418,11 @@ func (a *App) queryMessageList(ctx context.Context, query string, args ...any) (
 	list := []messageDTO{}
 	for rows.Next() {
 		var item messageDTO
-		if err := rows.Scan(&item.ID, &item.ConversationID, &item.Role, &item.Content, &item.Status, &item.CreatedAt, &item.ExecutionCards, &item.Attachments); err != nil {
+		var rawSkills []byte
+		if err := rows.Scan(&item.ID, &item.ConversationID, &item.Role, &item.Content, &item.Status, &item.CreatedAt, &item.ExecutionCards, &rawSkills, &item.Attachments); err != nil {
 			return nil, err
 		}
+		item.Skills = skills.ParseRefs(rawSkills)
 		list = append(list, item)
 	}
 	if err := rows.Err(); err != nil {
@@ -807,25 +813,29 @@ func dropContextCache(ctx context.Context, conversationID string) {
 
 func (a *App) getMessagePair(ctx context.Context, conversationID, userID, userMessageID string) (*messagePair, error) {
 	var user messageDTO
-	err := a.Pool.QueryRow(ctx, `SELECT id,conversation_id,role,content,status,created_at,execution_cards FROM messages WHERE id=$1 AND conversation_id=$2 AND user_id=$3 AND role='user'`, userMessageID, conversationID, userID).
-		Scan(&user.ID, &user.ConversationID, &user.Role, &user.Content, &user.Status, &user.CreatedAt, &user.ExecutionCards)
+	var userSkills []byte
+	err := a.Pool.QueryRow(ctx, `SELECT id,conversation_id,role,content,status,created_at,execution_cards,skill_refs FROM messages WHERE id=$1 AND conversation_id=$2 AND user_id=$3 AND role='user'`, userMessageID, conversationID, userID).
+		Scan(&user.ID, &user.ConversationID, &user.Role, &user.Content, &user.Status, &user.CreatedAt, &user.ExecutionCards, &userSkills)
 	if err == pgx.ErrNoRows {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	user.Skills = skills.ParseRefs(userSkills)
 	var assistant messageDTO
-	err = a.Pool.QueryRow(ctx, `SELECT id,conversation_id,role,content,status,created_at,execution_cards FROM messages candidate
+	var assistantSkills []byte
+	err = a.Pool.QueryRow(ctx, `SELECT id,conversation_id,role,content,status,created_at,execution_cards,skill_refs FROM messages candidate
 		WHERE candidate.conversation_id=$1 AND candidate.user_id=$2 AND candidate.role='assistant' AND candidate.created_at>$3
 		AND NOT EXISTS (
 			SELECT 1 FROM messages boundary WHERE boundary.conversation_id=candidate.conversation_id AND boundary.user_id=candidate.user_id
 			AND boundary.role='user' AND boundary.created_at>$3 AND boundary.created_at<candidate.created_at
 		)
 		ORDER BY candidate.created_at ASC, candidate.id ASC LIMIT 1`, conversationID, userID, user.CreatedAt).
-		Scan(&assistant.ID, &assistant.ConversationID, &assistant.Role, &assistant.Content, &assistant.Status, &assistant.CreatedAt, &assistant.ExecutionCards)
+		Scan(&assistant.ID, &assistant.ConversationID, &assistant.Role, &assistant.Content, &assistant.Status, &assistant.CreatedAt, &assistant.ExecutionCards, &assistantSkills)
 	var assistantPtr *messageDTO
 	if err == nil {
+		assistant.Skills = skills.ParseRefs(assistantSkills)
 		assistantPtr = &assistant
 	} else if err != pgx.ErrNoRows {
 		return nil, err

@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"chatlite/config"
+	"chatlite/internal/application/skills"
 	"chatlite/internal/infrastructure/postgres"
 	"chatlite/internal/interfaces/httpapi"
 	"chatlite/internal/platform/httpx"
@@ -43,6 +44,10 @@ func main() {
 		if err := postgres.AlignEmbeddingDimension(ctx, pool, cfg.Embedding.Dimensions); err != nil {
 			log.Printf("[rag] embedding align skipped: %v", err)
 		}
+		if err := skills.EnsureBuiltinCreator(ctx, pool); err != nil {
+			log.Printf("[skills] init builtin failed: %v", err)
+		}
+		skills.StartGitHubSync(ctx, pool, cfg.Skills.GitHubToken, cfg.Skills.GitHubQuery)
 	}
 	mux := http.NewServeMux()
 	httpapi.New(pool).Register(mux)

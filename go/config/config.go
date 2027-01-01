@@ -22,6 +22,12 @@ type File struct {
 	Agent     Agent     `yaml:"agent"`
 	RAG       RAG       `yaml:"rag"`
 	MinIO     MinIO     `yaml:"minio"`
+	Skills    Skills    `yaml:"skills"`
+}
+
+type Skills struct {
+	GitHubToken string `yaml:"github_token"`
+	GitHubQuery string `yaml:"github_query"`
 }
 
 type Server struct {

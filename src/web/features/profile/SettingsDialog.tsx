@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Cloud, LogOut, SlidersHorizontal, UserRound, X } from 'lucide-react';
+import { Cloud, LogOut, Puzzle, SlidersHorizontal, UserRound, X } from 'lucide-react';
 import { api } from '../../shared/api/client';
 import type { PersonalizationDTO, UserDTO } from '../../shared/types';
 import CloudFilesDialog from './CloudFilesDialog';
+import SkillsPanel from '../skills/SkillsPanel';
 import './profile-surfaces.css';
 
-type Tab = 'personal' | 'account' | 'files' | 'logout';
+type Tab = 'personal' | 'account' | 'files' | 'skills' | 'logout';
 
 const EMPTY_PREFS: PersonalizationDTO = { assistant_name: '', user_nickname: '', reply_style: '', instructions: '', persona: '' };
 const REPLY_STYLES = [
@@ -18,14 +19,15 @@ const REPLY_STYLES = [
   { value: '轻松幽默，活泼自然', label: '轻松幽默' },
 ];
 
-export default function SettingsDialog({ user, onUserChange, onLogout, onClose, returnFocus }: {
+export default function SettingsDialog({ user, onUserChange, onLogout, onClose, returnFocus, initialTab }: {
   user: UserDTO;
   onUserChange: (user: UserDTO) => void;
   onLogout?: () => void | Promise<void>;
   onClose: () => void;
   returnFocus?: HTMLElement | null;
+  initialTab?: Tab;
 }) {
-  const [tab, setTab] = useState<Tab>('personal');
+  const [tab, setTab] = useState<Tab>(initialTab || 'personal');
   const [prefs, setPrefs] = useState<PersonalizationDTO>(EMPTY_PREFS);
   const [prefsLoaded, setPrefsLoaded] = useState(false);
   const [prefsBusy, setPrefsBusy] = useState(false);
@@ -183,7 +185,7 @@ export default function SettingsDialog({ user, onUserChange, onLogout, onClose, 
     <div className="modal-backdrop profile-backdrop" onPointerDown={event => {
       if (event.target === event.currentTarget && !(tab === 'logout' && logoutBusy)) onClose();
     }}>
-      <section ref={panelRef} className="profile-modal settings-dialog" role="dialog" aria-modal="true" aria-label="设置">
+      <section ref={panelRef} className={`profile-modal settings-dialog${tab === 'skills' ? ' settings-dialog--wide' : ''}`} role="dialog" aria-modal="true" aria-label="设置">
         <header>
           <strong>设置</strong>
           <button type="button" className="icon-button" onClick={onClose} disabled={tab === 'logout' && logoutBusy} aria-label="关闭设置" title="关闭"><X size={19} /></button>
@@ -193,6 +195,7 @@ export default function SettingsDialog({ user, onUserChange, onLogout, onClose, 
             <button type="button" className={tab === 'personal' ? 'is-active' : ''} onClick={() => setTab('personal')}><SlidersHorizontal size={16} aria-hidden="true" />个性化</button>
             <button type="button" className={tab === 'account' ? 'is-active' : ''} onClick={() => setTab('account')}><UserRound size={16} aria-hidden="true" />账号与安全</button>
             <button type="button" className={tab === 'files' ? 'is-active' : ''} onClick={() => setTab('files')}><Cloud size={16} aria-hidden="true" />云文件</button>
+            <button type="button" className={tab === 'skills' ? 'is-active' : ''} onClick={() => setTab('skills')}><Puzzle size={16} aria-hidden="true" />技能</button>
             <button type="button" className={`settings-dialog__logout${tab === 'logout' ? ' is-active' : ''}`} onClick={() => setTab('logout')}><LogOut size={16} aria-hidden="true" />退出登录</button>
           </nav>
           <div className="settings-dialog__content">
@@ -268,7 +271,7 @@ export default function SettingsDialog({ user, onUserChange, onLogout, onClose, 
                   <button type="submit" disabled={passwordBusy || passwordCodeSending || passwordMismatch}>{passwordBusy ? '修改中' : '提交'}</button>
                 </form>
               </section>
-            </div> : tab === 'files' ? <CloudFilesDialog /> : <div className="logout-confirm">
+            </div> : tab === 'files' ? <CloudFilesDialog /> : tab === 'skills' ? <SkillsPanel /> : <div className="logout-confirm">
               <p>确定退出当前账号吗？你的会话工作区和文件会保留。</p>
               {logoutMsg && <div className="error" role="alert">{logoutMsg}</div>}
               <div className="logout-confirm__actions"><button type="button" className="secondary" onClick={() => setTab('personal')} disabled={logoutBusy}>取消</button><button type="button" className="danger-button" onClick={() => { void submitLogout(); }} disabled={logoutBusy}>{logoutBusy ? '退出中' : '确认退出'}</button></div>

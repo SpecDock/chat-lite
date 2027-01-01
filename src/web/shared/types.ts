@@ -36,7 +36,33 @@ export interface ExecutionCardDTO {
   showStderr: boolean;
   sourceSnapshots?: { path: string; content: string }[];
 }
-export interface MessageDTO { id: string; conversation_id: string; role: Role; content: string; status: MessageStatus; created_at: string; attachments?: AttachmentDTO[]; executionCards?: ExecutionCardDTO[] }
+export interface MessageSkillRef { id: string; name: string }
+export interface MessageDTO { id: string; conversation_id: string; role: Role; content: string; status: MessageStatus; created_at: string; attachments?: AttachmentDTO[]; executionCards?: ExecutionCardDTO[]; skills?: MessageSkillRef[] }
+export type SkillSource = 'builtin' | 'github' | 'user';
+export interface SkillDTO {
+  id: string;
+  name: string;
+  description: string;
+  instructions?: string;
+  source: SkillSource;
+  builtin: boolean;
+  owned: boolean;
+  installed: boolean;
+  enabled: boolean;
+  published: boolean;
+  authorName: string;
+  githubRepo?: string;
+  githubStars?: number;
+  createdAt: string;
+  updatedAt: string;
+  installedAt?: string;
+}
+export interface SkillPayload {
+  marketGithub: SkillDTO[];
+  marketContributed: SkillDTO[];
+  installed: SkillDTO[];
+  mine: SkillDTO[];
+}
 export type WorkspaceBucket = 'input' | 'output';
 export interface WorkspaceFileDTO {
   name: string;

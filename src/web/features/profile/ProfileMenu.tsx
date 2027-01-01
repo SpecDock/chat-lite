@@ -21,6 +21,7 @@ const dialogTitles: Record<Exclude<Dialog, null>, string> = {
 export default function ProfileMenu({ user, onUserChange, onLogout }: { user: UserDTO; onUserChange: (user: UserDTO) => void; onLogout?: () => void | Promise<void> }) {
   const [open, setOpen] = useState(false);
   const [dialog, setDialog] = useState<Dialog>(null);
+  const [settingsTab, setSettingsTab] = useState<'personal' | 'skills'>('personal');
   const rootRef = useRef<HTMLDivElement | null>(null);
   const avatarButtonRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -81,8 +82,20 @@ export default function ProfileMenu({ user, onUserChange, onLogout }: { user: Us
   const openDialog = (nextDialog: Exclude<Dialog, null>) => {
     dialogReturnFocusRef.current = avatarButtonRef.current;
     setOpen(false);
+    if (nextDialog === 'settings') setSettingsTab('personal');
     setDialog(nextDialog);
   };
+
+  useEffect(() => {
+    const openSkills = () => {
+      dialogReturnFocusRef.current = avatarButtonRef.current;
+      setOpen(false);
+      setSettingsTab('skills');
+      setDialog('settings');
+    };
+    window.addEventListener('chat-lite-open-skills', openSkills);
+    return () => window.removeEventListener('chat-lite-open-skills', openSkills);
+  }, []);
 
   useEffect(() => {
     if (!dialog) return;
@@ -124,6 +137,7 @@ export default function ProfileMenu({ user, onUserChange, onLogout }: { user: Us
       onLogout={onLogout}
       onClose={closeDialog}
       returnFocus={dialogReturnFocusRef.current}
+      initialTab={settingsTab}
     /> : dialog && createPortal(<div className="modal-backdrop profile-backdrop" onPointerDown={event => { if (event.target === event.currentTarget) closeDialog(); }}>
       <section
         className="profile-modal usage-dialog"

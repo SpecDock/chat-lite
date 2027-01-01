@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { gsap } from 'gsap';
 import { useGSAP } from '@gsap/react';
+import { FileText } from 'lucide-react';
 import type { MessageDTO } from '../../shared/types';
 import MarkdownMessage from '../messages/MarkdownMessage';
 import InlineMessageEditor from './InlineMessageEditor';
@@ -410,6 +411,9 @@ export default function MessageList({ messages, conversationId, storageKey, scro
         return (
           <div className={`msg ${message.role} ${isEditing ? 'is-editing' : ''}`} data-message-id={message.id} key={message.id}>
             <div className="msg-row">
+              {isUser && message.skills && message.skills.length > 0 && <div className="message-skills" aria-label="本条消息使用的技能">
+                {message.skills.map(skill => <span className="message-skill-tag" key={skill.id}><FileText size={12} aria-hidden="true" /><span>{skill.name}</span></span>)}
+              </div>}
               {isUser && !isEditing && <MessageAttachments attachments={attachments} placement="user" onImageClick={onImageClick} />}
               {showBubble && <div className={`bubble${isEditing ? ' inline-edit-bubble' : attachments.length ? ' bubble-with-attachments' : ''}`}>
                 {isEditing && userParts
