@@ -8,6 +8,8 @@ import DeleteMessageDialog from './DeleteMessageDialog';
 import MessageInput from './MessageInput';
 import MessageList from './MessageList';
 import RenameConversationDialog from './RenameConversationDialog';
+import ShareConversationDialog from './ShareConversationDialog';
+import { draftBlocksFromText, moveDraft, readAllPending, removeDraft, saveAllPending, writeDraft } from './chatDrafts';
 import {
   clearConversationUnread,
   migrateConversationActivity,
@@ -549,7 +551,7 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
   const [current, setCurrent] = useState<string>();
   const [messagesByConversation, setMessagesByConversation] = useState<Record<string, MessageDTO[]>>({});
   const [messageWindows, setMessageWindows] = useState<Record<string, MessageWindow>>({});
-  const [pendingByConversation, setPendingByConversation] = useState<Record<string, AttachmentDTO[]>>({});
+  const [pendingByConversation, setPendingByConversation] = useState<Record<string, AttachmentDTO[]>>(() => readAllPending(user.id));
   const [refillByConversation, setRefillByConversation] = useState<Record<string, Refill>>({});
   const [errorsByConversation, setErrorsByConversation] = useState<Record<string, string>>({});
   const [activities, setActivities] = useState<ConversationActivities>(() => parseUnreadActivities(safeGetItem(activityStorageKey)));
@@ -557,6 +559,7 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
   const [editingMessageId, setEditingMessageId] = useState<string>();
   const [deleteTarget, setDeleteTarget] = useState<MessageDTO>();
   const [renameConversationTarget, setRenameConversationTarget] = useState<ConversationDialogTarget>();
+  const [shareTarget, setShareTarget] = useState<ConversationDTO>();
   const [deleteConversationTarget, setDeleteConversationTarget] = useState<ConversationDialogTarget>();
   const [drawer, setDrawer] = useState(false);
   const [drawerBackdropVisible, setDrawerBackdropVisible] = useState(false);
@@ -574,6 +577,7 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
   const tasksRef = useRef<Map<string, ActiveTask>>(new Map());
   const stopRequestedRef = useRef(new Map<string, Promise<void>>());
   const keyAliasesRef = useRef<Map<string, string>>(new Map());
+  const refillSequenceRef = useRef(0);
   const conversationCreationsRef = useRef<Map<string, Promise<string>>>(new Map());
   const workspaceRequestsRef = useRef(new Map<string, symbol>());
   const workspaceTurnsRef = useRef(new Map<string, Set<string>>());
@@ -598,6 +602,13 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
   const [jumpReady, setJumpReady] = useState(false);
 
   useEffect(() => { drawerStateRef.current = drawer; }, [drawer]);
+
+  useEffect(() => { saveAllPending(user.id, pendingByConversation); }, [user.id, pendingByConversation]);
+
+  function nextRefillKey() {
+    refillSequenceRef.current += 1;
+    return refillSequenceRef.current;
+  }
 
   useEffect(() => {
     const query = window.matchMedia(`(max-width: ${DRAWER_BREAKPOINT}px)`);
@@ -1103,7 +1114,7 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
   const { usage: contextUsage, refresh: refreshContextUsage, acceptStream: acceptContextUsage, forget: forgetContextUsage } = useContextUsage(currentConversationId);
   const messages = messagesByConversation[currentKey] || [];
   const pending = pendingByConversation[currentKey] || [];
-  const refill = refillByConversation[currentKey] || { text: '', key: 0 };
+  const refill = refillByConversation[currentKey];
   const currentTask = tasksRef.current.get(currentKey);
   const hasStreamingMessage = messages.some(message => message.status === 'streaming');
   const conversationStreaming = activities[currentKey]?.status === 'streaming' || hasStreamingMessage;
@@ -1253,6 +1264,7 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
 
   function migrateConversationKey(fromKey: string, toKey: string) {
     if (fromKey === toKey) return;
+    moveDraft(user.id, fromKey, toKey);
     keyAliasesRef.current.set(fromKey, toKey);
     const creation = conversationCreationsRef.current.get(fromKey);
     if (creation) {
@@ -1308,6 +1320,7 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
   }
 
   function removeConversationState(key: string) {
+    removeDraft(user.id, key);
     const task = tasksRef.current.get(key);
     if (task) {
       flushTaskDelta(task);
@@ -1665,7 +1678,7 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
             ...cache,
             [conversation.id]: {
               text: prompt,
-              key: (cache[conversation.id]?.key || 0) + 1,
+              key: nextRefillKey(),
               skills: [{ id: 'builtin_theme_creator', name: 'theme-creator' }],
             },
           }));
@@ -1994,9 +2007,18 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
           : message));
       } else {
         const errorText = cause instanceof Error ? cause.message : '发送失败';
-        setPendingByConversation(cache => ({ ...cache, [targetKey]: attachments }));
-        setConversationError(targetKey, errorText);
-        updateMessages(targetKey, currentMessages => currentMessages.map(message => message.id === task.assistantId
+        const restoreKey = resolveKey(targetKey);
+        setPendingByConversation(cache => ({ ...cache, [restoreKey]: attachments }));
+        const restoredBlocks = draftBlocksFromText(userText, skills);
+        if (restoredBlocks.length > 0) writeDraft(user.id, restoreKey, restoredBlocks);
+        if (resolveKey(currentRef.current || EMPTY_CONVERSATION_KEY) === restoreKey) {
+          setRefillByConversation(cache => ({
+            ...cache,
+            [restoreKey]: { text: userText, key: nextRefillKey(), skills: skills.length ? skills : undefined },
+          }));
+        }
+        setConversationError(restoreKey, errorText);
+        updateMessages(restoreKey, currentMessages => currentMessages.map(message => message.id === task.assistantId
           ? { ...message, content: message.content || errorText, status: 'error' }
           : message));
       }
@@ -2315,6 +2337,7 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
             }}
             onPin={pinConversation}
             onRename={(conversation, trigger) => setRenameConversationTarget({ conversation, trigger })}
+            onShare={conversation => setShareTarget(conversation)}
             onDelete={(conversation, trigger) => setDeleteConversationTarget({ conversation, trigger })}
           />
         </div>
@@ -2355,9 +2378,11 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
               onWorkspace={openWorkspace}
               disabled={Boolean(editingMessageId) || Boolean(deleteTarget)}
               sending={Boolean(currentTask) || conversationStreaming}
-              refillText={refill.text}
-              refillKey={refill.key}
-              refillSkills={refill.skills}
+              refillText={refill?.text}
+              refillKey={refill?.key ?? 0}
+              refillSkills={refill?.skills}
+              draftUserId={user.id}
+              draftConversationKey={currentKey}
               pending={pending}
               onSend={send}
               onCancel={cancelCurrentRequest}
@@ -2411,6 +2436,11 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
         trigger={renameConversationTarget.trigger}
         onClose={() => setRenameConversationTarget(undefined)}
         onConfirm={title => renameConversation(renameConversationTarget.conversation.id, title)}
+      />}
+      {shareTarget && <ShareConversationDialog
+        key={shareTarget.id}
+        conversation={shareTarget}
+        onClose={() => setShareTarget(undefined)}
       />}
       {deleteConversationTarget && <DeleteConversationDialog
         key={deleteConversationTarget.conversation.id}

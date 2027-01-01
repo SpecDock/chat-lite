@@ -40,8 +40,8 @@ type messageDTO struct {
 	Status         string               `json:"status"`
 	CreatedAt      string               `json:"created_at"`
 	ExecutionCards []chat.ExecutionCard `json:"executionCards"`
-	Skills         []skills.Ref          `json:"skills,omitempty"`
-	Attachments    []uploads.Attachment  `json:"attachments,omitempty"`
+	Skills         []skills.Ref         `json:"skills,omitempty"`
+	Attachments    []uploads.Attachment `json:"attachments,omitempty"`
 }
 
 type messagePair struct {
@@ -66,6 +66,11 @@ func (a *App) registerConversations(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/conversations/{id}/stop", a.withAuth(a.stopConversationRoute))
 	mux.HandleFunc("GET /api/conversations/{id}/messages", a.withAuth(a.listMessagesRoute))
 	mux.HandleFunc("DELETE /api/conversations/{id}/messages/{messageId}", a.withAuth(a.deleteMessagePairRoute))
+	mux.HandleFunc("GET /api/conversations/{id}/share", a.withAuth(a.getConversationShare))
+	mux.HandleFunc("POST /api/conversations/{id}/share", a.withAuth(a.enableConversationShare))
+	mux.HandleFunc("DELETE /api/conversations/{id}/share", a.withAuth(a.disableConversationShare))
+	mux.HandleFunc("GET /api/shared/{token}", a.sharedConversation)
+	mux.HandleFunc("GET /api/shared/{token}/attachments/{attachmentId}", a.sharedAttachment)
 }
 
 func safeTitle(text string) string {

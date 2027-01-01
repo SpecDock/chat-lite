@@ -6,7 +6,7 @@ export function messageAttachmentPath(href: string | undefined): string | undefi
   // Cards only navigate to the attachment endpoint. Ignore presentation parameters
   // (such as ?download=1) when comparing a Markdown reference to a card.
   if (!href || /[\s\\\u0000-\u001f\u007f]/.test(href)) return;
-  return /^(\/api\/files\/[A-Za-z0-9_-]+)(?:[?#].*)?$/.exec(href)?.[1];
+  return /^(\/api\/files\/[A-Za-z0-9_-]+|\/api\/shared\/[A-Za-z0-9_-]+\/attachments\/[A-Za-z0-9_-]+)(?:[?#].*)?$/.exec(href)?.[1];
 }
 
 export function markdownAttachmentPath(token: MarkdownToken): string | undefined {

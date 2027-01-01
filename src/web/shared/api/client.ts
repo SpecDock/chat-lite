@@ -1,4 +1,4 @@
-import type { AttachmentDTO, ContextUsage, ConversationDTO, ExecutionCardDTO, MessageDTO, MonitorPayload, PersonalizationDTO, SearchMessagesResponseDTO, SkillDTO, SkillPayload, ThemeDTO, ThemePayload, UsageDTO, UserDTO, WorkspaceFilesDTO } from '../types';
+import type { AttachmentDTO, ContextUsage, ConversationDTO, ConversationShareDTO, ExecutionCardDTO, MessageDTO, MonitorPayload, PersonalizationDTO, SearchMessagesResponseDTO, SharedConversationDTO, SkillDTO, SkillPayload, ThemeDTO, ThemePayload, UsageDTO, UserDTO, WorkspaceFilesDTO } from '../types';
 
 async function parse<T>(res: Response): Promise<T> {
   const data = await res.json().catch(() => ({}));
@@ -59,6 +59,10 @@ export const api = {
   stopGeneration: (id: string) => fetch(`/api/conversations/${id}/stop`, { method: 'POST', credentials: 'include' }).then(r => parse<{ ok: boolean }>(r)),
   contextUsage: (id: string, signal: AbortSignal) => fetch(`/api/conversations/${id}/context-usage`, { credentials: 'include', cache: 'no-store', signal }).then(r => parse<{ contextUsage: ContextUsage | null }>(r)),
   deleteMessage: (conversationId: string, userMessageId: string) => fetch(`/api/conversations/${conversationId}/messages/${userMessageId}`, { method: 'DELETE', credentials: 'include' }).then(r => parse<{ ok: boolean; conversationDeleted: boolean }>(r)),
+  conversationShare: (id: string) => fetch(`/api/conversations/${id}/share`, { credentials: 'include', cache: 'no-store' }).then(r => parse<ConversationShareDTO>(r)),
+  enableConversationShare: (id: string) => fetch(`/api/conversations/${id}/share`, { method: 'POST', credentials: 'include' }).then(r => parse<ConversationShareDTO>(r)),
+  disableConversationShare: (id: string) => fetch(`/api/conversations/${id}/share`, { method: 'DELETE', credentials: 'include' }).then(r => parse<ConversationShareDTO>(r)),
+  sharedConversation: (token: string, signal?: AbortSignal) => fetch(`/api/shared/${encodeURIComponent(token)}`, { cache: 'no-store', signal }).then(r => parse<SharedConversationDTO>(r)),
   messages: (id: string, cursor?: { around?: string; before?: string; after?: string }) => {
     const params = new URLSearchParams();
     if (cursor?.around) params.set('around', cursor.around);

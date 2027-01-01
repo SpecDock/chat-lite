@@ -17,6 +17,7 @@ type Props = {
   onNew: () => void;
   onPin: (id: string, pinned: boolean) => Promise<void>;
   onRename: (conversation: ConversationDTO, trigger: HTMLButtonElement) => void;
+  onShare: (conversation: ConversationDTO) => void;
   onDelete: (conversation: ConversationDTO, trigger: HTMLButtonElement) => void;
 };
 
@@ -26,7 +27,7 @@ type MenuTarget = {
   row: HTMLDivElement;
 };
 
-export default function ConversationList({ conversations, currentId, statuses, searchTriggerRef, studioOpen, studioUnread, onOpenStudio, onSearch, onSelect, onNew, onPin, onRename, onDelete }: Props) {
+export default function ConversationList({ conversations, currentId, statuses, searchTriggerRef, studioOpen, studioUnread, onOpenStudio, onSearch, onSelect, onNew, onPin, onRename, onShare, onDelete }: Props) {
   const [menuTarget, setMenuTarget] = useState<MenuTarget>();
   const [pinningIds, setPinningIds] = useState<Set<string>>(() => new Set());
   const closeMenu = useCallback(() => setMenuTarget(undefined), []);
@@ -94,6 +95,7 @@ export default function ConversationList({ conversations, currentId, statuses, s
       onClose={closeMenu}
       onPin={() => pinConversation(activeMenuConversation)}
       onRename={() => onRename(activeMenuConversation, menuTarget.trigger)}
+      onShare={() => onShare(activeMenuConversation)}
       onDelete={() => onDelete(activeMenuConversation, menuTarget.trigger)}
     />}
   </aside>;

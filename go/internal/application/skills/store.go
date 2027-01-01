@@ -77,6 +77,7 @@ type Item struct {
 	CreatedAt     string `json:"createdAt"`
 	UpdatedAt     string `json:"updatedAt"`
 	InstalledAt   string `json:"installedAt,omitempty"`
+	UsageCount    int64  `json:"usageCount"`
 }
 
 type Payload struct {
@@ -674,7 +675,38 @@ func ListForUser(ctx context.Context, pool *pgxpool.Pool, userID string) (Payloa
 	if err := rows.Err(); err != nil {
 		return out, err
 	}
+	counts := usageCounts(ctx, pool)
+	for _, list := range [][]Item{out.MarketGitHub, out.MarketContributed, out.Installed, out.Mine} {
+		for i := range list {
+			list[i].UsageCount = counts[list[i].ID]
+		}
+	}
 	return out, nil
+}
+
+// usageCounts 统计每个技能在用户消息中被使用的次数（按消息去重）。
+func usageCounts(ctx context.Context, pool *pgxpool.Pool) map[string]int64 {
+	counts := map[string]int64{}
+	if pool == nil {
+		return counts
+	}
+	rows, err := pool.Query(ctx, `SELECT ref->>'id', COUNT(DISTINCT m.id)::bigint
+		FROM messages m
+		CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(m.skill_refs)='array' THEN m.skill_refs ELSE '[]'::jsonb END) ref
+		WHERE COALESCE(ref->>'id','') <> ''
+		GROUP BY 1`)
+	if err != nil {
+		return counts
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var count int64
+		if err := rows.Scan(&id, &count); err == nil {
+			counts[id] = count
+		}
+	}
+	return counts
 }
 
 // GetDetailForUser 返回某个技能的完整详情（含指令全文），仅对可见/已安装/自建技能开放。
@@ -705,6 +737,10 @@ func GetDetailForUser(ctx context.Context, pool *pgxpool.Pool, userID, id string
 	if author != nil {
 		it.AuthorName = *author
 	}
+	_ = pool.QueryRow(ctx, `SELECT COUNT(DISTINCT m.id)::bigint
+		FROM messages m
+		CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(m.skill_refs)='array' THEN m.skill_refs ELSE '[]'::jsonb END) ref
+		WHERE ref->>'id'=$1`, id).Scan(&it.UsageCount)
 	return it, nil
 }
 

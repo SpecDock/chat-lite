@@ -9,6 +9,7 @@ import { UPLOAD_DESCRIPTION } from '../../shared/upload-types';
 import ComposerPlusMenu, { type ComposerSkillOption } from './ComposerPlusMenu';
 import ContextUsageIndicator from './ContextUsageIndicator';
 import type { ContextUsageState } from './useContextUsage';
+import { isDraftEmpty, readDraft, removeDraft, writeDraft, type DraftBlock } from './chatDrafts';
 import './composer-skills.css';
 
 function reducedMotion() {
@@ -196,6 +197,35 @@ function serializeEditor(root: HTMLElement): EditorSnapshot {
   return { text, plain, refs };
 }
 
+function serializeBlocks(root: HTMLElement): DraftBlock[] {
+  const blocks: DraftBlock[] = [];
+  const pushText = (value: string) => {
+    if (!value) return;
+    const last = blocks[blocks.length - 1];
+    if (last && last.t === 'text') last.v += value;
+    else blocks.push({ t: 'text', v: value });
+  };
+  const walk = (node: Node) => {
+    node.childNodes.forEach(child => {
+      if (child.nodeType === Node.TEXT_NODE) {
+        pushText(child.textContent || '');
+      } else if (child instanceof HTMLElement) {
+        if (child.classList.contains(SKILL_TOKEN_CLASS)) {
+          const id = child.dataset.skillId || '';
+          const name = child.dataset.skillName || '';
+          if (id && name) blocks.push({ t: 'skill', id, name });
+        } else if (child.tagName === 'BR') {
+          pushText('\n');
+        } else {
+          walk(child);
+        }
+      }
+    });
+  };
+  walk(root);
+  return blocks;
+}
+
 function serializeSelection(root: HTMLElement): string | null {
   const selection = window.getSelection();
   if (!selection || !selection.rangeCount) return null;
@@ -222,7 +252,7 @@ function sameRefs(a: MessageSkillRef[], b: MessageSkillRef[]) {
   return a.length === b.length && a.every((ref, index) => ref.id === b[index].id && ref.name === b[index].name);
 }
 
-export default function MessageInput({ disabled, sending, refillText, refillKey, refillSkills, pending, onSend, onCancel, onImage, onRemoveImage, onPreviewImage, conversationId, contextUsage, onWorkspace }: { disabled?: boolean; sending?: boolean; refillText?: string; refillKey?: number; refillSkills?: MessageSkillRef[]; pending: AttachmentDTO[]; onSend: (text: string, skills: MessageSkillRef[]) => void; onCancel?: () => void; onImage: (file: File) => void | Promise<void>; onRemoveImage: (id: string) => void; onPreviewImage: (src: string, alt: string) => void; conversationId?: string; contextUsage: ContextUsageState; onWorkspace?: () => void }) {
+export default function MessageInput({ disabled, sending, refillText, refillKey, refillSkills, pending, onSend, onCancel, onImage, onRemoveImage, onPreviewImage, conversationId, draftUserId, draftConversationKey, contextUsage, onWorkspace }: { disabled?: boolean; sending?: boolean; refillText?: string; refillKey?: number; refillSkills?: MessageSkillRef[]; pending: AttachmentDTO[]; onSend: (text: string, skills: MessageSkillRef[]) => void; onCancel?: () => void; onImage: (file: File) => void | Promise<void>; onRemoveImage: (id: string) => void; onPreviewImage: (src: string, alt: string) => void; conversationId?: string; draftUserId?: string; draftConversationKey?: string; contextUsage: ContextUsageState; onWorkspace?: () => void }) {
   const [plainText, setPlainText] = useState('');
   const [dragging, setDragging] = useState(false);
   const [skills, setSkills] = useState<ComposerSkillOption[]>([]);
@@ -235,9 +265,13 @@ export default function MessageInput({ disabled, sending, refillText, refillKey,
   const promptCardRef = useRef<HTMLDivElement | null>(null);
   const tweenRef = useRef<gsap.core.Tween | null>(null);
   const measuredRef = useRef(false);
+  const draftOwnerRef = useRef<string | undefined>(draftUserId);
+  const draftKeyRef = useRef<string | undefined>(draftConversationKey);
+  const draftHydratedRef = useRef(false);
+  const appliedRefillKeysRef = useRef<Set<number>>(new Set());
   const hasContent = Boolean(plainText.trim() || pending.length);
 
-  const syncFromDom = useCallback(() => {
+  const syncFromDom = useCallback((options?: { persist?: boolean }) => {
     const editor = editorRef.current;
     if (!editor) return;
     const hasToken = Boolean(editor.querySelector('.' + SKILL_TOKEN_CLASS));
@@ -247,6 +281,13 @@ export default function MessageInput({ disabled, sending, refillText, refillKey,
     const snapshot = serializeEditor(editor);
     setPlainText(snapshot.plain);
     setSelectedSkills(current => sameRefs(current, snapshot.refs) ? current : snapshot.refs);
+    if (options?.persist === false) return;
+    const owner = draftOwnerRef.current;
+    const key = draftKeyRef.current;
+    if (!owner || key === undefined) return;
+    const blocks = serializeBlocks(editor);
+    if (isDraftEmpty(blocks)) removeDraft(owner, key);
+    else writeDraft(owner, key, blocks);
   }, []);
 
   const updateSlashFromCaret = useCallback(() => {
@@ -342,6 +383,48 @@ export default function MessageInput({ disabled, sending, refillText, refillKey,
     selection?.addRange(range);
     savedRangeRef.current = range.cloneRange();
   }, []);
+
+  const restoreBlocks = useCallback((blocks: readonly DraftBlock[], focus: boolean, persist: boolean) => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    editor.innerHTML = '';
+    const fragment = document.createDocumentFragment();
+    blocks.forEach(block => {
+      if (block.t === 'skill') {
+        if (block.id && block.name) fragment.appendChild(createSkillToken({ id: block.id, name: block.name }));
+        return;
+      }
+      if (!block.v) return;
+      const parts = block.v.split('\n');
+      parts.forEach((part, index) => {
+        if (index > 0) fragment.appendChild(document.createElement('br'));
+        if (part) fragment.appendChild(document.createTextNode(part));
+      });
+    });
+    if (fragment.childNodes.length > 0) editor.appendChild(fragment);
+    setSlash(null);
+    savedRangeRef.current = null;
+    syncFromDom({ persist });
+    if (focus) {
+      const last = editor.lastChild;
+      if (last) {
+        if (last.nodeType === Node.TEXT_NODE) focusCaretAt(last, (last.textContent || '').length);
+        else focusCaretAt(editor, editor.childNodes.length);
+      }
+    }
+  }, [focusCaretAt, syncFromDom]);
+
+  // Load the per-conversation draft when mounted or when switching conversations.
+  useLayoutEffect(() => {
+    const ownerChanged = draftOwnerRef.current !== draftUserId;
+    const keyChanged = draftKeyRef.current !== draftConversationKey;
+    if (draftHydratedRef.current && !ownerChanged && !keyChanged) return;
+    draftOwnerRef.current = draftUserId;
+    draftKeyRef.current = draftConversationKey;
+    const saved = draftUserId && draftConversationKey !== undefined ? readDraft(draftUserId, draftConversationKey) : [];
+    draftHydratedRef.current = true;
+    restoreBlocks(saved, false, false);
+  }, [draftUserId, draftConversationKey, restoreBlocks]);
 
   const insertPlainText = useCallback((value: string) => {
     const editor = editorRef.current;
@@ -601,29 +684,21 @@ export default function MessageInput({ disabled, sending, refillText, refillKey,
 
   // Front controller / error refill: rebuild the inline tokens + text from props.
   useEffect(() => {
-    if (refillText === undefined) return;
-    const editor = editorRef.current;
-    if (!editor) return;
-    editor.innerHTML = '';
+    if (refillText === undefined || !refillKey) return;
+    if (appliedRefillKeysRef.current.has(refillKey)) return;
+    appliedRefillKeysRef.current.add(refillKey);
     const refs = refillSkills && refillSkills.length ? refillSkills : [];
-    const fragment = document.createDocumentFragment();
+    const blocks: DraftBlock[] = [];
     refs.forEach((skill, index) => {
-      if (index > 0) fragment.appendChild(document.createTextNode(' '));
-      fragment.appendChild(createSkillToken({ id: skill.id, name: skill.name }));
+      if (index > 0) blocks.push({ t: 'text', v: ' ' });
+      blocks.push({ t: 'skill', id: skill.id, name: skill.name });
     });
-    if (refillText || refs.length > 0) {
-      if (refs.length > 0 && refillText) fragment.appendChild(document.createTextNode(' '));
-      if (refillText) fragment.appendChild(document.createTextNode(refillText));
+    if (refillText) {
+      if (refs.length > 0) blocks.push({ t: 'text', v: ' ' });
+      blocks.push({ t: 'text', v: refillText });
     }
-    if (fragment.childNodes.length > 0) editor.appendChild(fragment);
-    setSlash(null);
-    syncFromDom();
-    const last = editor.lastChild;
-    if (last) {
-      if (last.nodeType === Node.TEXT_NODE) focusCaretAt(last, (last.textContent || '').length);
-      else focusCaretAt(editor, editor.childNodes.length);
-    }
-  }, [refillText, refillKey]);
+    restoreBlocks(blocks, true, true);
+  }, [refillText, refillKey, refillSkills, restoreBlocks]);
 
   const addFiles = (files: FileList | File[]) => {
     Array.from(files).forEach(file => void onImage(file));
@@ -641,6 +716,9 @@ export default function MessageInput({ disabled, sending, refillText, refillKey,
       setSlash(null);
       savedRangeRef.current = null;
       if (editorRef.current) editorRef.current.innerHTML = '';
+      if (draftOwnerRef.current && draftKeyRef.current !== undefined) {
+        removeDraft(draftOwnerRef.current, draftKeyRef.current);
+      }
     }
   };
   return <form

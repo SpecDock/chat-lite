@@ -56,6 +56,7 @@ export interface SkillDTO {
   createdAt: string;
   updatedAt: string;
   installedAt?: string;
+  usageCount?: number;
 }
 export interface SkillPayload {
   marketGithub: SkillDTO[];
@@ -160,4 +161,39 @@ export interface MonitorPayload {
   imageRanking: MonitorImageRankingItem[];
   summary: { userCount: number; totalTokens: number; totalImages: number };
   collectedAt: string;
+}
+
+export interface ConversationShareDTO {
+  shared: boolean;
+  token?: string;
+  path?: string;
+  sharedAt?: string;
+}
+
+export interface SharedAttachmentDTO {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  url: string;
+  createdAt: string;
+}
+
+export interface SharedMessageDTO {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  status: MessageStatus;
+  createdAt: string;
+  executionCards?: ExecutionCardDTO[];
+  skills?: MessageSkillRef[];
+  attachments?: SharedAttachmentDTO[];
+}
+
+export interface SharedConversationDTO {
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  sharedAt: string;
+  messages: SharedMessageDTO[];
 }

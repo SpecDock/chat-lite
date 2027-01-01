@@ -4,6 +4,7 @@ import { api } from '../shared/api/client';
 import LoginPage from '../features/auth/LoginPage';
 import RegisterPage from '../features/auth/RegisterPage';
 import ChatPage from '../features/chat/ChatPage';
+import SharedConversationPage from '../features/share/SharedConversationPage';
 import DownloadToaster from '../shared/DownloadToaster';
 import { applyCachedTheme, refreshActiveTheme } from '../features/theme/themeRuntime';
 import './appStates.css';
@@ -25,6 +26,8 @@ export default function App() {
       window.removeEventListener('focus', refresh);
     };
   }, [user]);
+  const sharedToken = typeof window !== 'undefined' ? /^\/share\/([^/]+)\/?$/.exec(window.location.pathname)?.[1] : undefined;
+  if (sharedToken) return <SharedConversationPage token={decodeURIComponent(sharedToken)} />;
   if (loading) return <div className="center app-loading" role="status">加载中...</div>;
   if (!user && mode === 'register') return <RegisterPage onRegistered={u => { setEntry('login'); setUser(u); }} onLogin={() => setMode('login')} />;
   if (!user) return <LoginPage onLogin={u => { setEntry('login'); setUser(u); }} onRegister={() => setMode('register')} />;

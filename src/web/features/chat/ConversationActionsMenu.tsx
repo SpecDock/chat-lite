@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Ellipsis, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
+import { Ellipsis, Pencil, Pin, PinOff, Share2, Trash2 } from 'lucide-react';
 import { gsap } from 'gsap';
 import { useGSAP } from '@gsap/react';
 import type { ConversationDTO } from '../../shared/types';
@@ -35,6 +35,7 @@ type Props = {
   onClose: () => void;
   onPin: () => void;
   onRename: () => void;
+  onShare: () => void;
   onDelete: () => void;
 };
 
@@ -46,7 +47,7 @@ function snapshot(rect: DOMRect): RectSnapshot {
   return { top: rect.top, left: rect.left, width: rect.width, height: rect.height };
 }
 
-function calculatePlacement(trigger: HTMLElement, row: HTMLElement, menuHeight = 152, menuWidth = 196): Placement {
+function calculatePlacement(trigger: HTMLElement, row: HTMLElement, menuHeight = 204, menuWidth = 196): Placement {
   const mobile = window.matchMedia('(max-width: 799px)').matches;
   const viewportWidth = document.documentElement.clientWidth;
   const viewportHeight = window.innerHeight;
@@ -118,6 +119,7 @@ export default function ConversationActionsMenu({
   onClose,
   onPin,
   onRename,
+  onShare,
   onDelete,
 }: Props) {
   const [closing, setClosing] = useState(false);
@@ -294,6 +296,10 @@ export default function ConversationActionsMenu({
         <button type="button" role="menuitem" disabled={closing} onClick={() => requestClose(false, onRename)}>
           <Pencil size={17} aria-hidden="true" />
           <span>重命名</span>
+        </button>
+        <button type="button" role="menuitem" disabled={closing} onClick={() => requestClose(false, onShare)}>
+          <Share2 size={17} aria-hidden="true" />
+          <span>分享对话</span>
         </button>
         <button type="button" role="menuitem" className="danger" disabled={closing} onClick={() => requestClose(false, onDelete)}>
           <Trash2 size={17} aria-hidden="true" />

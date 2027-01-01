@@ -55,6 +55,9 @@ CREATE TABLE IF NOT EXISTS conversations (
   updated_at TEXT NOT NULL
 );
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS context_usage JSONB;
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS share_token TEXT;
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS shared_at TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_conversations_share_token ON conversations(share_token) WHERE share_token IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_conversations_user_updated ON conversations(user_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_conversations_user_pinned_updated ON conversations(user_id, pinned_at DESC, updated_at DESC);
 

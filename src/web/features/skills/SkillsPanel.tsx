@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  Check, Download, Eye, FileText, Loader2, Pencil, Plus, RefreshCw, Trash2, Undo2, Upload, X,
+  Check, Download, Eye, FileText, Loader2, Pencil, Plus, RefreshCw, Search, Trash2, Undo2, Upload, X,
 } from 'lucide-react';
 import { api } from '../../shared/api/client';
 import type { SkillDTO, SkillPayload } from '../../shared/types';
@@ -45,6 +45,7 @@ function SkillRow({ skill, children, meta, description }: { skill: SkillDTO; chi
         <strong>{skill.name}</strong>
         <span className={`skill-tag skill-tag--${skill.source}`}>{sourceLabel(skill)}</span>
         {meta}
+        <span className="skill-meta skill-usage" title="累计使用次数">使用 {skill.usageCount || 0} 次</span>
       </div>
       <p className="skill-row__desc">{description === false ? '' : (skill.description || '暂无描述')}</p>
     </div>
@@ -300,6 +301,7 @@ function SkillDetailDialog({ initial, onClose }: { initial: SkillDTO; onClose: (
               <div><dt>技能标识</dt><dd><code>{skill.id}</code></dd></div>
               {skill.githubRepo && <div><dt>GitHub 仓库</dt><dd>{skill.githubRepo}{skill.githubStars ? ` · ★ ${skill.githubStars}` : ''}</dd></div>}
               {skill.source === 'user' && <div><dt>贡献者</dt><dd>{skill.authorName || '匿名'}</dd></div>}
+              <div><dt>使用次数</dt><dd>{skill.usageCount || 0} 次</dd></div>
               {skill.updatedAt && <div><dt>最近更新</dt><dd>{formatSkillTime(skill.updatedAt)}</dd></div>}
             </dl>
           </section>
@@ -323,6 +325,7 @@ export default function SkillsPanel({ isAdmin = false }: { isAdmin?: boolean }) 
   const [detailSkill, setDetailSkill] = useState<SkillDTO | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
+  const [query, setQuery] = useState('');
   const noticeTimer = useRef<number | null>(null);
 
   const refresh = useCallback(async (silent = false) => {
@@ -382,47 +385,60 @@ export default function SkillsPanel({ isAdmin = false }: { isAdmin?: boolean }) 
 
   const unpublished = (data?.mine || []).filter(skill => !skill.published);
   const selectedTab = tab;
+  const keyword = query.trim().toLowerCase();
+  const matchesQuery = (skill: SkillDTO) => !keyword || [skill.name, skill.description, skill.authorName, skill.githubRepo || '']
+    .some(value => (value || '').toLowerCase().includes(keyword));
+  const filteredGithub = (data?.marketGithub || []).filter(matchesQuery);
+  const filteredContributed = (data?.marketContributed || []).filter(matchesQuery);
+  const filteredInstalled = (data?.installed || []).filter(matchesQuery);
+  const filteredMine = (data?.mine || []).filter(matchesQuery);
+  const noMatchText = `没有找到匹配「${query.trim()}」的技能`;
 
-  const renderMarket = () => <>
-    <section className="skill-section">
-      <div className="skill-section__head">
-        <h3>GitHub 热门技能</h3>
-        <span>按关键词与 Star 每日更新前 30 个</span>
-      </div>
-      {(data?.marketGithub || []).length === 0 ? <p className="skill-empty">暂无 GitHub 技能，后台同步完成后会自动出现。</p> : <div className="skill-list">
-        {data?.marketGithub.map(skill => <SkillRow key={skill.id} skill={skill} meta={<span className="skill-meta">{skill.githubStars ? `★ ${skill.githubStars}` : ''}</span>}>
-          <button type="button" className="skill-btn skill-btn--sm skill-btn--ghost" onClick={() => setDetailSkill(skill)}><Eye size={13} aria-hidden="true" />详情</button>
-          {skill.installed
-            ? <span className="skill-installed-flag"><Check size={13} aria-hidden="true" />已安装</span>
-            : <button type="button" className="skill-btn skill-btn--primary skill-btn--sm" disabled={busyId === skill.id} onClick={() => { void install(skill); }}>{busyId === skill.id ? <Loader2 size={13} className="skill-spin" aria-hidden="true" /> : <Download size={13} aria-hidden="true" />}安装</button>}
-        </SkillRow>)}
-      </div>}
-    </section>
-    <section className="skill-section">
-      <div className="skill-section__head">
-        <h3>用户贡献</h3>
-        <span>其他用户发布到技能市场的技能</span>
-      </div>
-      {(data?.marketContributed || []).length === 0 ? <p className="skill-empty">还没有用户贡献的技能。</p> : <div className="skill-list">
-        {data?.marketContributed.map(skill => <SkillRow
-          key={skill.id}
-          skill={skill}
-          meta={<span className="skill-meta">贡献者：{skill.authorName || '匿名'}{skill.owned ? ' · 我发布的' : ''}</span>}
-        >
-          {isAdmin && !skill.owned && <button type="button" className="skill-btn skill-btn--sm skill-btn--danger" disabled={busyId === skill.id} title="从技能市场下架，不影响作者自己的技能" onClick={() => adminUnpublish(skill)}><Undo2 size={13} aria-hidden="true" />下架</button>}
-          <button type="button" className="skill-btn skill-btn--sm skill-btn--ghost" onClick={() => setDetailSkill(skill)}><Eye size={13} aria-hidden="true" />详情</button>
-          {skill.installed
-            ? <span className="skill-installed-flag"><Check size={13} aria-hidden="true" />已安装</span>
-            : <button type="button" className="skill-btn skill-btn--primary skill-btn--sm" disabled={busyId === skill.id} onClick={() => { void install(skill); }}>{busyId === skill.id ? <Loader2 size={13} className="skill-spin" aria-hidden="true" /> : <Download size={13} aria-hidden="true" />}安装</button>}
-        </SkillRow>)}
-      </div>}
-    </section>
-  </>;
+  const renderMarket = () => {
+    if (keyword && filteredGithub.length === 0 && filteredContributed.length === 0) {
+      return <p className="skill-empty">{noMatchText}，请换个关键词试试。</p>;
+    }
+    return <>
+      {(!keyword || filteredGithub.length > 0) && <section className="skill-section">
+        <div className="skill-section__head">
+          <h3>GitHub 热门技能</h3>
+          <span>按关键词与 Star 每日更新前 30 个</span>
+        </div>
+        {filteredGithub.length === 0 ? <p className="skill-empty">暂无 GitHub 技能，后台同步完成后会自动出现。</p> : <div className="skill-list">
+          {filteredGithub.map(skill => <SkillRow key={skill.id} skill={skill} meta={<span className="skill-meta">{skill.githubStars ? `★ ${skill.githubStars}` : ''}</span>}>
+            <button type="button" className="skill-btn skill-btn--sm skill-btn--ghost" onClick={() => setDetailSkill(skill)}><Eye size={13} aria-hidden="true" />详情</button>
+            {skill.installed
+              ? <span className="skill-installed-flag"><Check size={13} aria-hidden="true" />已安装</span>
+              : <button type="button" className="skill-btn skill-btn--primary skill-btn--sm" disabled={busyId === skill.id} onClick={() => { void install(skill); }}>{busyId === skill.id ? <Loader2 size={13} className="skill-spin" aria-hidden="true" /> : <Download size={13} aria-hidden="true" />}安装</button>}
+          </SkillRow>)}
+        </div>}
+      </section>}
+      {(!keyword || filteredContributed.length > 0) && <section className="skill-section">
+        <div className="skill-section__head">
+          <h3>用户贡献</h3>
+          <span>其他用户发布到技能市场的技能</span>
+        </div>
+        {filteredContributed.length === 0 ? <p className="skill-empty">还没有用户贡献的技能。</p> : <div className="skill-list">
+          {filteredContributed.map(skill => <SkillRow
+            key={skill.id}
+            skill={skill}
+            meta={<span className="skill-meta">贡献者：{skill.authorName || '匿名'}{skill.owned ? ' · 我发布的' : ''}</span>}
+          >
+            {isAdmin && !skill.owned && <button type="button" className="skill-btn skill-btn--sm skill-btn--danger" disabled={busyId === skill.id} title="从技能市场下架，不影响作者自己的技能" onClick={() => adminUnpublish(skill)}><Undo2 size={13} aria-hidden="true" />下架</button>}
+            <button type="button" className="skill-btn skill-btn--sm skill-btn--ghost" onClick={() => setDetailSkill(skill)}><Eye size={13} aria-hidden="true" />详情</button>
+            {skill.installed
+              ? <span className="skill-installed-flag"><Check size={13} aria-hidden="true" />已安装</span>
+              : <button type="button" className="skill-btn skill-btn--primary skill-btn--sm" disabled={busyId === skill.id} onClick={() => { void install(skill); }}>{busyId === skill.id ? <Loader2 size={13} className="skill-spin" aria-hidden="true" /> : <Download size={13} aria-hidden="true" />}安装</button>}
+          </SkillRow>)}
+        </div>}
+      </section>}
+    </>;
+  };
 
-  const renderInstalled = () => (data?.installed || []).length === 0
-    ? <p className="skill-empty">还没有安装任何技能，去「技能市场」看看吧。</p>
+  const renderInstalled = () => filteredInstalled.length === 0
+    ? <p className="skill-empty">{keyword ? `${noMatchText}，请换个关键词试试。` : '还没有安装任何技能，去「技能市场」看看吧。'}</p>
     : <div className="skill-list">
-      {data?.installed.map(skill => <SkillRow key={skill.id} skill={skill} meta={skill.builtin ? <span className="skill-meta">内置 · 默认启用，不可停用或删除</span> : undefined}>
+      {filteredInstalled.map(skill => <SkillRow key={skill.id} skill={skill} meta={skill.builtin ? <span className="skill-meta">内置 · 默认启用，不可停用或删除</span> : undefined}>
         <button type="button" className="skill-btn skill-btn--sm skill-btn--ghost" onClick={() => setDetailSkill(skill)}><Eye size={13} aria-hidden="true" />详情</button>
         {skill.builtin
           ? <span className="skill-installed-flag"><Check size={13} aria-hidden="true" />已启用</span>
@@ -436,10 +452,10 @@ export default function SkillsPanel({ isAdmin = false }: { isAdmin?: boolean }) 
       </SkillRow>)}
     </div>;
 
-  const renderMine = () => (data?.mine || []).length === 0
-    ? <p className="skill-empty">你还没有创建技能。点击右上角「创建」，或选中内置“skill-creator”后在对话里让助手帮你创建。</p>
+  const renderMine = () => filteredMine.length === 0
+    ? <p className="skill-empty">{keyword ? `${noMatchText}，请换个关键词试试。` : '你还没有创建技能。点击右上角「创建」，或选中内置“skill-creator”后在对话里让助手帮你创建。'}</p>
     : <div className="skill-list">
-      {data?.mine.map(skill => <SkillRow
+      {filteredMine.map(skill => <SkillRow
         key={skill.id}
         skill={skill}
         meta={<>{skill.published && <span className="skill-meta skill-meta--ok"><Check size={12} aria-hidden="true" />已发布 · 贡献者：{skill.authorName || '匿名'}</span>}{!skill.installed && <span className="skill-meta">未安装</span>}</>}
@@ -471,6 +487,18 @@ export default function SkillsPanel({ isAdmin = false }: { isAdmin?: boolean }) 
         <button type="button" className="skill-btn skills-actions__create" onClick={() => setDialog({ type: 'create' })}><Plus size={14} aria-hidden="true" />创建</button>
         <button type="button" className="skill-btn skills-actions__publish" onClick={() => setDialog({ type: 'publish' })}><Upload size={14} aria-hidden="true" />发布</button>
       </div>
+    </div>
+    <div className="skills-search">
+      <Search size={15} aria-hidden="true" />
+      <input
+        type="search"
+        value={query}
+        placeholder="搜索技能名称、描述、贡献者或仓库"
+        aria-label="搜索技能"
+        onChange={event => setQuery(event.target.value)}
+        onKeyDown={event => { if (event.key === 'Escape' && query) { event.preventDefault(); setQuery(''); } }}
+      />
+      {query && <button type="button" className="skills-search__clear" aria-label="清空搜索" onClick={() => setQuery('')}><X size={14} aria-hidden="true" /></button>}
     </div>
     {error && <p className="skill-error" role="alert">{error}</p>}
     {notice && <p className="skill-notice" role="status">{notice}</p>}
