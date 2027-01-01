@@ -482,6 +482,7 @@ export default function ThemesPanel() {
   };
 
   const apply = (theme: ThemeDTO) => run(theme.id, () => api.applyTheme(theme.id), `已应用主题「${theme.name}」`);
+  const install = (theme: ThemeDTO) => run(theme.id, () => api.applyTheme(theme.id), `已安装主题「${theme.name}」`);
 
   const removeApplied = async (theme: ThemeDTO) => {
     setMenu(null);
@@ -570,9 +571,16 @@ export default function ThemesPanel() {
       <div className="theme-card__right">
         {theme.active
           ? <span className="theme-active-flag">使用中</span>
-          : <button type="button" className="theme-btn theme-btn--primary theme-btn--sm" disabled={busyId === theme.id} onClick={() => { void apply(theme); }}>
-            {busyId === theme.id ? <Loader2 size={12} className="theme-spin" aria-hidden="true" /> : <Check size={12} aria-hidden="true" />}
-            {theme.applied ? '使用' : '应用'}
+          : <button
+            type="button"
+            className="theme-btn theme-btn--primary theme-btn--sm"
+            disabled={busyId === theme.id}
+            title={theme.applied ? '点击应用该已安装主题' : '安装并应用该主题'}
+            aria-label={theme.applied ? `应用已安装主题 ${theme.name}` : `安装主题 ${theme.name}`}
+            onClick={() => { void (theme.applied ? apply(theme) : install(theme)); }}
+          >
+            {busyId === theme.id ? <Loader2 size={12} className="theme-spin" aria-hidden="true" /> : theme.applied ? <Check size={12} aria-hidden="true" /> : <Download size={12} aria-hidden="true" />}
+            {theme.applied ? '已安装' : '安装'}
           </button>}
       </div>
     </footer>
