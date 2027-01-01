@@ -5,6 +5,7 @@ import { gsap } from 'gsap';
 import { useGSAP } from '@gsap/react';
 import { api, StudioApiError } from '../../shared/api/client';
 import DownloadLink from '../../shared/DownloadLink';
+import { compressImageFile } from '../../shared/imageCompress';
 import ImageLightbox from '../messages/ImageLightbox';
 import {
   STUDIO_ASPECTS,
@@ -861,9 +862,17 @@ export default function ImageStudioPage() {
       setFormError('最多上传 16 张参考图');
       return;
     }
-    const accepted = incoming.slice(0, room).map(file => ({ id: createId(), file, url: URL.createObjectURL(file) }));
+    const chosen = incoming.slice(0, room);
     setFormError(incoming.length > room ? '最多上传 16 张参考图' : '');
-    setReferences(current => [...current, ...accepted]);
+    // 参考图同样先压缩长边与体积，再生成预览，减少上传体积与后续请求成本。
+    void Promise.all(chosen.map(async file => ({ id: createId(), file: await compressImageFile(file) }))).then(items => {
+      const prepared = items.map(item => ({ ...item, url: URL.createObjectURL(item.file) }));
+      const roomNow = Math.max(0, STUDIO_REFERENCE_LIMIT - referencesRef.current.length);
+      const keep = prepared.slice(0, roomNow);
+      prepared.slice(keep.length).forEach(item => URL.revokeObjectURL(item.url));
+      if (keep.length) setReferences(current => [...current, ...keep].slice(0, STUDIO_REFERENCE_LIMIT));
+      if (prepared.length > roomNow) setFormError('最多上传 16 张参考图');
+    });
   };
 
   const addReferenceFromUrl = async (url: string, namePrefix: string): Promise<boolean> => {

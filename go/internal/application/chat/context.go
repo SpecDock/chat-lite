@@ -328,31 +328,36 @@ func splitTokenChunks(text string, limit int) []string {
 		ascii = 0
 	}
 	for _, r := range text {
-		add := 1
-		nextASCII := 0
+		nextTokens, nextASCII := tokens, ascii
 		if r <= 0x7f {
-			add = 0
 			nextASCII = ascii + 1
 			if nextASCII == 4 {
-				add = 1
+				nextTokens++
 				nextASCII = 0
 			}
-		} else if ascii > 0 {
-			add = (ascii+3)/4 + 1
+		} else {
+			if ascii > 0 {
+				nextTokens += (ascii + 3) / 4
+			}
+			nextTokens++
+			nextASCII = 0
 		}
-		if tokens+add > limit && b.Len() > 0 {
+		// 与 estimateTokens 保持一致：不足 4 个 ASCII 字符的尾巴同样按 1 token 计算，
+		// 否则分块会在末尾多挂 1–3 个字符，使实际 token 数超出 limit。
+		estimated := nextTokens
+		if nextASCII > 0 {
+			estimated++
+		}
+		if estimated > limit && b.Len() > 0 {
 			flush()
 			if r <= 0x7f {
-				add = 0
-				nextASCII = 1
+				nextTokens, nextASCII = 0, 1
 			} else {
-				add = 1
-				nextASCII = 0
+				nextTokens, nextASCII = 1, 0
 			}
 		}
 		b.WriteRune(r)
-		tokens += add
-		ascii = nextASCII
+		tokens, ascii = nextTokens, nextASCII
 	}
 	flush()
 	return chunks

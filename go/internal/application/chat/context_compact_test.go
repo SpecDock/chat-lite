@@ -88,6 +88,28 @@ func TestSplitTokenChunksStayUnderLimit(t *testing.T) {
 	}
 }
 
+func TestSplitTokenChunksRespectsEstimateForMixedText(t *testing.T) {
+	texts := []string{
+		strings.Repeat("a", 40),
+		strings.Repeat("汉", 100),
+		strings.Repeat("abc汉", 25),
+		"中文English混排 1234567890 !!!",
+	}
+	for _, text := range texts {
+		for limit := 1; limit <= 9; limit++ {
+			chunks := splitTokenChunks(text, limit)
+			if strings.Join(chunks, "") != text {
+				t.Fatalf("limit=%d chunks dropped text", limit)
+			}
+			for _, chunk := range chunks {
+				if estimateTokens(chunk) > limit {
+					t.Fatalf("limit=%d chunk tokens=%d", limit, estimateTokens(chunk))
+				}
+			}
+		}
+	}
+}
+
 func TestFitBeforeSendLeavesSmallContext(t *testing.T) {
 	messages := []any{
 		map[string]any{"role": "system", "content": "s"},

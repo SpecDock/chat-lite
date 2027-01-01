@@ -1,12 +1,14 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { gsap } from 'gsap';
 import { useGSAP } from '@gsap/react';
 import { X } from 'lucide-react';
 import type { UserDTO } from '../../shared/types';
 import UsageDialog, { type UsageKind } from './UsageDialog';
-import SettingsDialog from './SettingsDialog';
 import './profile-surfaces.css';
+
+// 设置弹窗内含技能、主题、监控等大面板，点击时再按需加载。
+const SettingsDialog = lazy(() => import('./SettingsDialog'));
 
 gsap.registerPlugin(useGSAP);
 
@@ -139,14 +141,14 @@ export default function ProfileMenu({ user, onUserChange, onLogout }: { user: Us
       <button type="button" role="menuitem" onClick={() => openDialog('image')}>生图消耗</button>
       <button type="button" role="menuitem" onClick={() => openDialog('settings')}>设置</button>
     </div>}
-    {dialog === 'settings' ? <SettingsDialog
+    {dialog === 'settings' ? <Suspense fallback={<div className="modal-backdrop profile-backdrop"><div className="center app-loading" role="status">加载中...</div></div>}><SettingsDialog
       user={user}
       onUserChange={onUserChange}
       onLogout={onLogout}
       onClose={closeDialog}
       returnFocus={dialogReturnFocusRef.current}
       initialTab={settingsTab}
-    /> : dialog && createPortal(<div className="modal-backdrop profile-backdrop" onPointerDown={event => { if (event.target === event.currentTarget) closeDialog(); }}>
+    /></Suspense> : dialog && createPortal(<div className="modal-backdrop profile-backdrop" onPointerDown={event => { if (event.target === event.currentTarget) closeDialog(); }}>
       <section
         className="profile-modal usage-dialog"
         ref={dialogRef}

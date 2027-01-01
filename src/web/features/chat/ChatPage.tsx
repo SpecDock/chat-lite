@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import type { AttachmentDTO, ConversationDTO, MessageDTO, MessageSkillRef, SearchMessageResultDTO, UserDTO, WorkspaceFilesDTO } from '../../shared/types';
 import { api, reasoningEffort, streamChat, type ChatStreamData } from '../../shared/api/client';
 import ConversationList from './ConversationList';
@@ -8,7 +8,6 @@ import DeleteMessageDialog from './DeleteMessageDialog';
 import MessageInput from './MessageInput';
 import MessageList from './MessageList';
 import RenameConversationDialog from './RenameConversationDialog';
-import ShareConversationDialog from './ShareConversationDialog';
 import { draftBlocksFromText, moveDraft, readAllPending, removeDraft, saveAllPending, writeDraft } from './chatDrafts';
 import {
   clearConversationUnread,
@@ -28,13 +27,17 @@ import {
   type DeltaFlushScheduler,
 } from './conversationDeltaBuffer';
 import ProfileMenu from '../profile/ProfileMenu';
-import WorkspaceDialog from './WorkspaceDialog';
-import ImageLightbox from '../messages/ImageLightbox';
-import ImageStudioPage from '../studio/ImageStudioPage';
 import { isExecutionCard } from '../../shared/execution-block';
 import { getUploadValidationError } from '../../shared/upload-types';
+import { compressImageFile } from '../../shared/imageCompress';
 import { useContextUsage } from './useContextUsage';
 import './chat-interactions.css';
+
+// 按需加载重组件：工作室、大图预览、分享弹窗、工作区弹窗、搜索面板。
+const ImageStudioPage = lazy(() => import('../studio/ImageStudioPage'));
+const ImageLightbox = lazy(() => import('../messages/ImageLightbox'));
+const ShareConversationDialog = lazy(() => import('./ShareConversationDialog'));
+const WorkspaceDialog = lazy(() => import('./WorkspaceDialog'));
 
 const EMPTY_CONVERSATION_KEY = '__none__';
 const TEMPORARY_CONVERSATION_PREFIX = '__temporary__:';
@@ -1592,6 +1595,7 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
     if (studioOpen) return;
     let stopped = false;
     const check = async () => {
+      if (document.visibilityState !== 'visible') return;
       try {
         const data = await api.listStudioImages({ limit: 6 }) as { images?: Array<{ status?: string; created_at?: string }> };
         const images = Array.isArray(data.images) ? data.images : [];
@@ -1604,11 +1608,14 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
         if (!stopped) setStudioUnread(fresh);
       } catch { /* ignore polling errors */ }
     };
+    const onVisibility = () => { if (document.visibilityState === 'visible') void check(); };
     const timer = window.setInterval(check, 15000);
+    document.addEventListener('visibilitychange', onVisibility);
     void check();
     return () => {
       stopped = true;
       window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [studioOpen, studioSeenKey]);
 
@@ -1693,10 +1700,23 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
   }, []);
 
   useEffect(() => {
+    let lastFocusRefresh = 0;
+    // 窗口聚焦/回到前台时才刷新，并做 5 秒节流，避免连续切换窗口反复拉取列表、消息和用量。
+    const refreshOnReturn = () => {
+      if (document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - lastFocusRefresh < 5000) return;
+      lastFocusRefresh = now;
+      void refreshAll().catch(() => undefined);
+    };
+
     if (typeof EventSource === 'undefined') {
-      const onFocus = () => { void refreshAll().catch(() => undefined); };
-      window.addEventListener('focus', onFocus);
-      return () => window.removeEventListener('focus', onFocus);
+      window.addEventListener('focus', refreshOnReturn);
+      document.addEventListener('visibilitychange', refreshOnReturn);
+      return () => {
+        window.removeEventListener('focus', refreshOnReturn);
+        document.removeEventListener('visibilitychange', refreshOnReturn);
+      };
     }
 
     const events = new EventSource('/api/events', { withCredentials: true });
@@ -1735,17 +1755,17 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
       clearDeletedConversation(data.conversationId);
       void refreshConversations().catch(() => undefined);
     };
-    const onFocus = () => { void refreshAll().catch(() => undefined); };
-
     events.addEventListener('conversations_changed', onConversationsChanged);
     events.addEventListener('messages_changed', onMessagesChanged);
     events.addEventListener('conversation_deleted', onConversationDeleted);
-    window.addEventListener('focus', onFocus);
+    window.addEventListener('focus', refreshOnReturn);
+    document.addEventListener('visibilitychange', refreshOnReturn);
     events.onerror = () => { /* EventSource auto-reconnects; focus refresh remains as fallback. */ };
 
     return () => {
       events.close();
-      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('focus', refreshOnReturn);
+      document.removeEventListener('visibilitychange', refreshOnReturn);
     };
   }, [storageKey, refreshContextUsage, refreshWorkspaceAfterTurn]);
 
@@ -2342,7 +2362,9 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
           />
         </div>
         <main className="chat">
-          {studioOpen ? <ImageStudioPage /> : <>
+          {studioOpen
+            ? <Suspense fallback={<div className="center app-loading" role="status">加载中...</div>}><ImageStudioPage /></Suspense>
+            : <>
           {err && <div className="error app-error">{err}</div>}
           <MessageList
             messages={messages}
@@ -2393,14 +2415,16 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
               onPreviewImage={(src, alt) => setImagePreview({ src, alt })}
               onImage={async file => {
                 const uploadKey = currentRef.current || EMPTY_CONVERSATION_KEY;
-                const validationError = getUploadValidationError(file);
+                // 上传前先压缩大图（最长边 2048、WebP），失败时回退原文件。
+                const uploadFile = await compressImageFile(file);
+                const validationError = getUploadValidationError(uploadFile);
                 if (validationError) {
                   setConversationError(resolveKey(uploadKey), validationError);
                   return;
                 }
                 try {
                   const conversationId = await ensureUploadConversation(uploadKey);
-                  const result = await api.upload(file, conversationId);
+                  const result = await api.upload(uploadFile, conversationId);
                   const targetKey = resolveKey(uploadKey);
                   setPendingByConversation(cache => ({ ...cache, [targetKey]: [...(cache[targetKey] || []), result.attachment] }));
                 } catch (cause) {
@@ -2409,8 +2433,8 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
               }}
             />
           </div>
-        <WorkspaceDialog
-          open={workspaceOpen && Boolean(currentConversationId)}
+        {workspaceOpen && Boolean(currentConversationId) && <Suspense fallback={null}><WorkspaceDialog
+          open
           conversationId={currentConversationId}
           workspace={workspace?.data}
           loading={!workspace?.data && (workspace?.loading ?? Boolean(currentConversationId))}
@@ -2418,8 +2442,8 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
           onClose={() => setWorkspaceOpen(false)}
           onRefresh={() => { if (currentConversationId) void loadWorkspace(currentConversationId); }}
           onPreview={file => setImagePreview({ src: file.previewUrl || file.url, alt: file.name })}
-        />
-        {imagePreview && <ImageLightbox src={imagePreview.src} alt={imagePreview.alt} onClose={() => setImagePreview(undefined)} />}
+        /></Suspense>}
+        {imagePreview && <Suspense fallback={null}><ImageLightbox src={imagePreview.src} alt={imagePreview.alt} onClose={() => setImagePreview(undefined)} /></Suspense>}
           </>}
         </main>
       </div>
@@ -2437,11 +2461,11 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
         onClose={() => setRenameConversationTarget(undefined)}
         onConfirm={title => renameConversation(renameConversationTarget.conversation.id, title)}
       />}
-      {shareTarget && <ShareConversationDialog
+      {shareTarget && <Suspense fallback={null}><ShareConversationDialog
         key={shareTarget.id}
         conversation={shareTarget}
         onClose={() => setShareTarget(undefined)}
-      />}
+      /></Suspense>}
       {deleteConversationTarget && <DeleteConversationDialog
         key={deleteConversationTarget.conversation.id}
         open

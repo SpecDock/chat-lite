@@ -55,6 +55,7 @@ func main() {
 			log.Printf("[share] migrate legacy shares failed: %v", err)
 		}
 		httpapi.StartShareGC(ctx, pool)
+		httpapi.StartSessionCleanup(ctx, pool)
 		skills.StartGitHubSync(ctx, pool, cfg.Skills.GitHubToken, cfg.Skills.GitHubQuery)
 	}
 	mux := http.NewServeMux()
