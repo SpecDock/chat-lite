@@ -38,7 +38,8 @@
   transition: background-color 120ms ease, color 120ms ease;
 }
 
-.skills-tab:hover:not(:disabled) { color: var(--ink); }
+.skills-tab:hover:not(:disabled) { background: var(--surface-card); color: var(--ink); }
+.skills-tab.is-active:hover:not(:disabled) { background: var(--canvas); color: var(--ink); }
 .skills-tab.is-active {
   background: var(--canvas);
   color: var(--ink);
@@ -351,6 +352,7 @@
 .skill-modal__close {
   width: 32px;
   height: 32px;
+  min-height: 0;
   display: grid;
   place-items: center;
   border: 0;
@@ -430,6 +432,7 @@
   overflow-y: auto;
 }
 .skill-publish-item {
+  min-height: 0;
   display: flex;
   align-items: flex-start;
   gap: 10px;
@@ -443,7 +446,7 @@
   font: inherit;
   transition: border-color 120ms ease, background-color 120ms ease;
 }
-.skill-publish-item:hover { background: var(--surface-soft); }
+.skill-publish-item:hover:not(:disabled) { background: var(--surface-soft); }
 .skill-publish-item.is-selected { border-color: var(--primary); background: #fbf1ea; }
 .skill-publish-item__radio {
   flex: 0 0 auto;

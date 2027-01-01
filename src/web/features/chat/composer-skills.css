@@ -4,11 +4,11 @@
   flex: 0 1 auto;
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   gap: 2px 8px;
   min-width: 0;
   max-width: 60%;
-  padding: 11px 0 6px 16px;
+  padding: 10px 0 6px 16px;
 }
 .composer-skills + .prompt-card__field { padding-left: 6px; }
 
@@ -17,6 +17,7 @@
   align-items: center;
   gap: 3px;
   max-width: 100%;
+  height: 23px;
   padding: 0;
   border: 0;
   border-radius: 4px;
@@ -24,7 +25,7 @@
   color: #1f7fd1;
   font-size: 13px;
   font-weight: 550;
-  line-height: 1.5;
+  line-height: 23px;
 }
 .composer-skill-chip > svg { flex: 0 0 auto; color: #1f7fd1; }
 .composer-skill-chip__name {
@@ -37,12 +38,15 @@
   flex: 0 0 auto;
   width: 0;
   height: 15px;
+  min-height: 0;
   display: grid;
   place-items: center;
   border: 0;
   border-radius: 50%;
   background: transparent;
   color: #6099c4;
+  font-size: 11px;
+  line-height: 1;
   cursor: pointer;
   padding: 0;
   opacity: 0;
@@ -90,6 +94,7 @@
 
 .composer-menu__item {
   width: 100%;
+  min-height: 0;
   display: flex;
   align-items: center;
   gap: 9px;
@@ -113,6 +118,7 @@
 .composer-menu__chevron { margin-left: auto; color: var(--muted) !important; }
 
 .composer-menu__back {
+  min-height: 0;
   align-self: flex-start;
   display: inline-flex;
   align-items: center;
@@ -127,7 +133,7 @@
   font-size: 12px;
   cursor: pointer;
 }
-.composer-menu__back:hover { background: #f4ebdf; color: var(--ink); }
+.composer-menu__back:hover:not(:disabled) { background: #f4ebdf; color: var(--ink); }
 
 .composer-menu__empty {
   margin: 0;
@@ -151,6 +157,7 @@
 
 .composer-skill-item {
   width: 100%;
+  min-height: 0;
   display: flex;
   align-items: flex-start;
   gap: 8px;
@@ -163,7 +170,7 @@
   cursor: pointer;
   transition: background-color 100ms ease;
 }
-.composer-skill-item:hover,
+.composer-skill-item:hover:not(:disabled),
 .composer-skill-item:focus-visible { background: #f4ebdf; }
 .composer-skill-item:focus-visible { outline: 2px solid var(--primary-active); outline-offset: -2px; }
 .composer-skill-item > svg { flex: 0 0 auto; margin-top: 2px; color: var(--muted); }
@@ -194,6 +201,7 @@
 
 .composer-menu__manage {
   width: 100%;
+  min-height: 0;
   margin-top: 4px;
   padding: 9px 10px;
   border: 0;
@@ -210,7 +218,7 @@
   text-align: left;
   cursor: pointer;
 }
-.composer-menu__manage:hover,
+.composer-menu__manage:hover:not(:disabled),
 .composer-menu__manage:focus-visible { background: #f4ebdf; color: var(--ink); }
 .composer-menu__manage:focus-visible { outline: 2px solid var(--primary-active); outline-offset: -2px; }
 
@@ -244,6 +252,7 @@
 }
 .composer-slash-item {
   width: 100%;
+  min-height: 0;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -256,7 +265,7 @@
   cursor: pointer;
 }
 .composer-slash-item.is-active,
-.composer-slash-item:hover { background: #f4ebdf; }
+.composer-slash-item:hover:not(:disabled) { background: #f4ebdf; }
 .composer-slash-item > svg { flex: 0 0 auto; color: var(--muted); }
 .composer-slash-item > strong {
   flex: 0 0 auto;
