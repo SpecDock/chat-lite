@@ -2400,10 +2400,18 @@ input:focus, textarea:focus {
 }
 
 .prompt-card:focus-within { border-color: var(--primary-active); }
-.prompt-card:has(> .prompt-card__field:focus-visible) {
+.prompt-card:has(.prompt-card__field:focus-visible) {
   outline: 2px solid var(--primary-active);
   outline-offset: 2px;
 }
+
+/* Keep the composer textarea inline with selected skill chips on the first row */
+.composer-input-line {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+}
+.composer-input-line > .prompt-card__field { flex: 1; min-width: 0; }
 
 .prompt-card__field {
   display: block;

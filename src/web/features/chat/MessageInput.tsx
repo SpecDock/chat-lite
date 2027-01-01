@@ -358,14 +358,15 @@ export default function MessageInput({ disabled, sending, refillText, refillKey,
       </button>;
     })}</div>}
     <div className="prompt-card" ref={promptCardRef}>
-      {selectedSkills.length > 0 && <div className="composer-skills" aria-label="已选择技能">
-        {selectedSkills.map(skill => <span className="composer-skill-chip" key={skill.id}>
-          <FileText size={13} aria-hidden="true" />
-          <span className="composer-skill-chip__name">{skill.name}</span>
-          <button type="button" className="composer-skill-chip__remove" aria-label={`移除技能 ${skill.name}`} title="移除技能" onClick={() => removeSkill(skill.id)}><X size={11} aria-hidden="true" /></button>
-        </span>)}
-      </div>}
-      <textarea
+      <div className="composer-input-line">
+        {selectedSkills.length > 0 && <div className="composer-skills" aria-label="已选择技能">
+          {selectedSkills.map(skill => <span className="composer-skill-chip" key={skill.id} title={skill.name}>
+            <FileText size={13} aria-hidden="true" />
+            <span className="composer-skill-chip__name">{skill.name}</span>
+            <button type="button" className="composer-skill-chip__remove" aria-label={`移除技能 ${skill.name}`} title="移除技能" onClick={() => removeSkill(skill.id)}><X size={10} aria-hidden="true" /></button>
+          </span>)}
+        </div>}
+        <textarea
         ref={textareaRef}
         className="prompt-card__field chat-prompt"
         rows={1}
@@ -397,7 +398,8 @@ export default function MessageInput({ disabled, sending, refillText, refillKey,
           }
           if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !sending) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); }
         }}
-      />
+        />
+      </div>
       <div className="prompt-card__toolbar">
         <div className="chat-composer__tools">
           <ComposerPlusMenu

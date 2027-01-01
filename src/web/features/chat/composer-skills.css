@@ -1,27 +1,32 @@
 /* Composer skill chips, plus menu, slash skill picker and message skill tags */
+/* Inline skill chips: small blue label sitting on the same line as the input text */
 .composer-skills {
+  flex: 0 1 auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  padding: 10px 12px 0;
+  gap: 2px 8px;
+  min-width: 0;
+  max-width: 60%;
+  padding: 11px 0 6px 16px;
 }
+.composer-skills + .prompt-card__field { padding-left: 6px; }
 
 .composer-skill-chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 3px;
   max-width: 100%;
-  padding: 3px 6px 3px 8px;
-  border: 1px solid #bcd7ea;
-  border-radius: 7px;
-  background: #e9f3fb;
-  color: #1f638f;
-  font-size: 12.5px;
-  font-weight: 650;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #1f7fd1;
+  font-size: 13px;
+  font-weight: 550;
   line-height: 1.5;
 }
-.composer-skill-chip svg { flex: 0 0 auto; }
+.composer-skill-chip > svg { flex: 0 0 auto; color: #1f7fd1; }
 .composer-skill-chip__name {
   min-width: 0;
   overflow: hidden;
@@ -30,19 +35,29 @@
 }
 .composer-skill-chip__remove {
   flex: 0 0 auto;
-  width: 17px;
-  height: 17px;
+  width: 0;
+  height: 15px;
   display: grid;
   place-items: center;
   border: 0;
   border-radius: 50%;
   background: transparent;
-  color: #4a82a8;
+  color: #6099c4;
   cursor: pointer;
   padding: 0;
+  opacity: 0;
+  overflow: hidden;
+  transition: opacity 100ms ease, width 100ms ease;
 }
-.composer-skill-chip__remove:hover:not(:disabled) { background: #cfe4f5; color: #134f75; }
-.composer-skill-chip__remove:focus-visible { outline: 2px solid #1f638f; outline-offset: 1px; }
+@media (hover: hover) and (pointer: fine) {
+  .composer-skill-chip:hover .composer-skill-chip__remove,
+  .composer-skill-chip:focus-within .composer-skill-chip__remove { width: 15px; opacity: 0.75; }
+}
+@media (hover: none) {
+  .composer-skill-chip__remove { width: 15px; opacity: 0.55; }
+}
+.composer-skill-chip__remove:hover:not(:disabled) { opacity: 1; color: #135d9a; }
+.composer-skill-chip__remove:focus-visible { outline: 2px solid #1f7fd1; outline-offset: 1px; }
 
 .composer-menu-layer {
   position: fixed;
