@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api, reasoningEffort } from '../../shared/api/client';
 import { gsap } from 'gsap';
@@ -252,7 +252,7 @@ function sameRefs(a: MessageSkillRef[], b: MessageSkillRef[]) {
   return a.length === b.length && a.every((ref, index) => ref.id === b[index].id && ref.name === b[index].name);
 }
 
-export default function MessageInput({ disabled, sending, refillText, refillKey, refillSkills, pending, onSend, onCancel, onImage, onRemoveImage, onPreviewImage, conversationId, draftUserId, draftConversationKey, contextUsage, onWorkspace }: { disabled?: boolean; sending?: boolean; refillText?: string; refillKey?: number; refillSkills?: MessageSkillRef[]; pending: AttachmentDTO[]; onSend: (text: string, skills: MessageSkillRef[]) => void; onCancel?: () => void; onImage: (file: File) => void | Promise<void>; onRemoveImage: (id: string) => void; onPreviewImage: (src: string, alt: string) => void; conversationId?: string; draftUserId?: string; draftConversationKey?: string; contextUsage: ContextUsageState; onWorkspace?: () => void }) {
+function MessageInput({ disabled, sending, refillText, refillKey, refillSkills, pending, onSend, onCancel, onImage, onRemoveImage, onPreviewImage, conversationId, draftUserId, draftConversationKey, contextUsage, onWorkspace }: { disabled?: boolean; sending?: boolean; refillText?: string; refillKey?: number; refillSkills?: MessageSkillRef[]; pending: AttachmentDTO[]; onSend: (text: string, skills: MessageSkillRef[]) => void; onCancel?: () => void; onImage: (file: File) => void | Promise<void>; onRemoveImage: (id: string) => void; onPreviewImage: (src: string, alt: string) => void; conversationId?: string; draftUserId?: string; draftConversationKey?: string; contextUsage: ContextUsageState; onWorkspace?: () => void }) {
   const [plainText, setPlainText] = useState('');
   const [dragging, setDragging] = useState(false);
   const [skills, setSkills] = useState<ComposerSkillOption[]>([]);
@@ -815,3 +815,5 @@ export default function MessageInput({ disabled, sending, refillText, refillKey,
     </div>, document.body)}
   </form>;
 }
+
+export default memo(MessageInput);

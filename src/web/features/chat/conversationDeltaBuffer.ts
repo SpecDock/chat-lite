@@ -17,10 +17,10 @@ export type PendingConversationDelta = {
 };
 
 export function normalizeStreamingMarkdownInterval(value: unknown) {
-  if (typeof value !== 'string' && typeof value !== 'number') return 50;
-  if (typeof value === 'string' && !value.trim()) return 50;
+  if (typeof value !== 'string' && typeof value !== 'number') return 80;
+  if (typeof value === 'string' && !value.trim()) return 80;
   const interval = Number(value);
-  if (!Number.isFinite(interval)) return 50;
+  if (!Number.isFinite(interval)) return 80;
   return Math.min(1000, Math.max(16, interval));
 }
 

@@ -1,4 +1,4 @@
-export const SHIKI_MAX_BYTES = 100 * 1024;
+export const SHIKI_MAX_BYTES = 24 * 1024;
 
 const commonAliases: Record<string, string> = {
   js: 'javascript',

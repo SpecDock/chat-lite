@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { gsap } from 'gsap';
 import { useGSAP } from '@gsap/react';
 import { FileText } from 'lucide-react';
@@ -110,6 +110,59 @@ type Props = {
   onImageClick?: (src: string, alt: string) => void;
   onOpenFile?: (file: ViewerFile) => void;
 };
+
+type MessageRowProps = {
+  message: MessageDTO;
+  isEditing: boolean;
+  actionsDisabled?: boolean;
+  editorDisabled?: boolean;
+  onEdit: (message: MessageDTO) => void;
+  onCancelEdit: () => void;
+  onConfirmEdit: (message: MessageDTO, text: string) => void;
+  onDelete: (message: MessageDTO) => void;
+  onImageClick?: (src: string, alt: string) => void;
+  onOpenFile?: (file: ViewerFile) => void;
+};
+
+const MessageRow = memo(function MessageRow({ message, isEditing, actionsDisabled, editorDisabled, onEdit, onCancelEdit, onConfirmEdit, onDelete, onImageClick, onOpenFile }: MessageRowProps) {
+  const isUser = message.role === 'user';
+  const isAssistant = message.role === 'assistant';
+  const userParts = isUser ? splitUserMessage(message) : undefined;
+  const attachments = userParts?.attachments ?? (isAssistant ? structuredMessageAttachments(message) : []);
+  const streaming = message.status === 'streaming';
+  const attachmentPaths = attachments.length ? new Set(attachments.map(attachment => attachment.src)) : undefined;
+  const visibleText = visibleContent(message);
+  const userSkillsPrefix = isUser && message.skills?.length ? message.skills.map(skill => `/${skill.name}`).join(' ') : '';
+  const userCopyBase = userParts ? [userSkillsPrefix, userParts.text].filter(Boolean).join(' ') : '';
+  const copyText = userParts
+    ? (userParts.references.length ? composeUserMessage(userCopyBase, userParts.references) : userCopyBase)
+    : isAssistant && !streaming ? copyMessageWithAttachments(visibleText, attachments) : visibleText;
+  const showActions = (isUser || isAssistant) && !streaming && (isUser || copyText.length > 0);
+  const content = userParts?.text ?? String(message.content || '');
+  const executionCards = isAssistant ? message.executionCards : undefined;
+  const showBubble = isEditing || !attachments.length || Boolean(content.trim() || executionCards?.length);
+  return (
+    <div className={`msg ${message.role} ${isEditing ? 'is-editing' : ''}`} data-message-id={message.id}>
+      <div className="msg-row">
+        {isUser && !isEditing && <MessageAttachments attachments={attachments} placement="user" onImageClick={onImageClick} onOpenFile={onOpenFile} />}
+        {showBubble && <div className={`bubble${isEditing ? ' inline-edit-bubble' : attachments.length ? ' bubble-with-attachments' : ''}`}>
+          {isEditing && userParts
+            ? <InlineMessageEditor initialText={userParts.text} attachments={attachments} disabled={editorDisabled} onCancel={onCancelEdit} onConfirm={text => onConfirmEdit(message, text)} onImageClick={onImageClick} onOpenFile={onOpenFile} />
+            : isUser && message.skills && message.skills.length > 0
+              ? <div className="user-inline-message">
+                <span className="message-skill-inline-group" aria-label="本条消息使用的技能">
+                  {message.skills.map(skill => <span className="message-skill-inline" key={skill.id}><FileText size={12} aria-hidden="true" /><span>{skill.name}</span></span>)}
+                </span>
+                <span className="user-inline-message__text"><MarkdownMessage content={content || (streaming && !executionCards?.length ? '...' : '')} streaming={streaming} executionCards={executionCards} attachmentPaths={attachmentPaths} onImageClick={onImageClick} /></span>
+              </div>
+              : <MarkdownMessage content={content || (streaming && !executionCards?.length ? '...' : '')} streaming={streaming} executionCards={executionCards} attachmentPaths={attachmentPaths} onImageClick={onImageClick} />}
+        </div>}
+        {isAssistant && <MessageAttachments attachments={attachments} placement="assistant" onImageClick={onImageClick} onOpenFile={onOpenFile} />}
+        {showActions && !isEditing && <MessageActions text={copyText} isUser={isUser} disabled={actionsDisabled} onEdit={() => onEdit(message)} onDelete={() => onDelete(message)} />}
+      </div>
+    </div>
+  );
+});
 
 export default function MessageList({ messages, conversationId, storageKey, scrollIntent, editingMessageId, actionsDisabled, editorDisabled, jumpMessageId, jumpReady = true, hasOlder = false, hasNewer = false, bottomNonce = 0, onLoadOlder, onLoadNewer, onJumpComplete, onEdit, onCancelEdit, onConfirmEdit, onDelete, onImageClick, onOpenFile }: Props) {
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -236,7 +289,11 @@ export default function MessageList({ messages, conversationId, storageKey, scro
       if (forceBottom || enteredFollow || ((scrollIntent === 'bottom' || scrollIntent === 'follow') && autoFollowRef.current)) {
         programmaticScrollRef.current = true;
         edgeQuietUntilRef.current = performance.now() + 900;
+        // 流式跟随必须瞬时定位，避免 smooth 动画被高频增量反复重置。
+        const previousBehavior = root.style.scrollBehavior;
+        root.style.scrollBehavior = 'auto';
         root.scrollTop = root.scrollHeight;
+        root.style.scrollBehavior = previousBehavior;
         lastScrollTopRef.current = root.scrollTop;
         autoFollowRef.current = true;
         safeSetScroll(storageKey, root.scrollTop);
@@ -251,7 +308,10 @@ export default function MessageList({ messages, conversationId, storageKey, scro
       if (typeof saved === 'number') {
         programmaticScrollRef.current = true;
         edgeQuietUntilRef.current = performance.now() + 900;
+        const previousBehavior = root.style.scrollBehavior;
+        root.style.scrollBehavior = 'auto';
         root.scrollTop = Math.min(saved, Math.max(0, root.scrollHeight - root.clientHeight));
+        root.style.scrollBehavior = previousBehavior;
         lastScrollTopRef.current = root.scrollTop;
         releaseFrame = window.requestAnimationFrame(() => { programmaticScrollRef.current = false; });
       }
@@ -391,50 +451,34 @@ export default function MessageList({ messages, conversationId, storageKey, scro
     const node = messageDisplayTarget(row);
     if (!node || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     gsap.fromTo(node, { autoAlpha: 0, y: 10, scale: 0.985 }, { autoAlpha: 1, y: 0, scale: 1, duration: 0.28, ease: 'power2.out' });
-  }, { scope: rootRef, dependencies: [messages], revertOnUpdate: true });
+  }, { scope: rootRef, dependencies: [messages.length], revertOnUpdate: true });
+
+  const rowHandlersRef = useRef({ onEdit, onCancelEdit, onConfirmEdit, onDelete, onImageClick, onOpenFile });
+  rowHandlersRef.current = { onEdit, onCancelEdit, onConfirmEdit, onDelete, onImageClick, onOpenFile };
+  const handleEdit = useCallback((message: MessageDTO) => rowHandlersRef.current.onEdit(message), []);
+  const handleCancelEdit = useCallback(() => rowHandlersRef.current.onCancelEdit(), []);
+  const handleConfirmEdit = useCallback((message: MessageDTO, text: string) => rowHandlersRef.current.onConfirmEdit(message, text), []);
+  const handleDelete = useCallback((message: MessageDTO) => rowHandlersRef.current.onDelete(message), []);
+  const handleImageClick = useCallback((src: string, alt: string) => rowHandlersRef.current.onImageClick?.(src, alt), []);
+  const handleOpenFile = useCallback((file: ViewerFile) => rowHandlersRef.current.onOpenFile?.(file), []);
 
   return (
     <div className="messages" ref={rootRef}>
-      {messages.map(message => {
-        const isUser = message.role === 'user';
-        const isAssistant = message.role === 'assistant';
-        const isEditing = isUser && editingMessageId === message.id;
-        const userParts = isUser ? splitUserMessage(message) : undefined;
-        const attachments = userParts?.attachments ?? (isAssistant ? structuredMessageAttachments(message) : []);
-        const streaming = message.status === 'streaming';
-        const attachmentPaths = attachments.length ? new Set(attachments.map(attachment => attachment.src)) : undefined;
-        const visibleText = visibleContent(message);
-        const userSkillsPrefix = isUser && message.skills?.length ? message.skills.map(skill => `/${skill.name}`).join(' ') : '';
-        const userCopyBase = userParts ? [userSkillsPrefix, userParts.text].filter(Boolean).join(' ') : '';
-        const copyText = userParts
-          ? (userParts.references.length ? composeUserMessage(userCopyBase, userParts.references) : userCopyBase)
-          : isAssistant && !streaming ? copyMessageWithAttachments(visibleText, attachments) : visibleText;
-        const showActions = (isUser || isAssistant) && !streaming && (isUser || copyText.length > 0);
-        const content = userParts?.text ?? String(message.content || '');
-        const executionCards = isAssistant ? message.executionCards : undefined;
-        const showBubble = isEditing || !attachments.length || Boolean(content.trim() || executionCards?.length);
-        return (
-          <div className={`msg ${message.role} ${isEditing ? 'is-editing' : ''}`} data-message-id={message.id} key={message.id}>
-            <div className="msg-row">
-              {isUser && !isEditing && <MessageAttachments attachments={attachments} placement="user" onImageClick={onImageClick} onOpenFile={onOpenFile} />}
-              {showBubble && <div className={`bubble${isEditing ? ' inline-edit-bubble' : attachments.length ? ' bubble-with-attachments' : ''}`}>
-                {isEditing && userParts
-                  ? <InlineMessageEditor initialText={userParts.text} attachments={attachments} disabled={editorDisabled} onCancel={onCancelEdit} onConfirm={text => onConfirmEdit(message, text)} onImageClick={onImageClick} onOpenFile={onOpenFile} />
-                  : isUser && message.skills && message.skills.length > 0
-                    ? <div className="user-inline-message">
-                      <span className="message-skill-inline-group" aria-label="本条消息使用的技能">
-                        {message.skills.map(skill => <span className="message-skill-inline" key={skill.id}><FileText size={12} aria-hidden="true" /><span>{skill.name}</span></span>)}
-                      </span>
-                      <span className="user-inline-message__text"><MarkdownMessage content={content || (streaming && !executionCards?.length ? '...' : '')} streaming={streaming} executionCards={executionCards} attachmentPaths={attachmentPaths} onImageClick={onImageClick} /></span>
-                    </div>
-                    : <MarkdownMessage content={content || (streaming && !executionCards?.length ? '...' : '')} streaming={streaming} executionCards={executionCards} attachmentPaths={attachmentPaths} onImageClick={onImageClick} />}
-              </div>}
-              {isAssistant && <MessageAttachments attachments={attachments} placement="assistant" onImageClick={onImageClick} onOpenFile={onOpenFile} />}
-              {showActions && !isEditing && <MessageActions text={copyText} isUser={isUser} disabled={actionsDisabled} onEdit={() => onEdit(message)} onDelete={() => onDelete(message)} />}
-            </div>
-          </div>
-        );
-      })}
+      {messages.map(message => (
+        <MessageRow
+          key={message.id}
+          message={message}
+          isEditing={message.role === 'user' && editingMessageId === message.id}
+          actionsDisabled={actionsDisabled}
+          editorDisabled={editorDisabled}
+          onEdit={handleEdit}
+          onCancelEdit={handleCancelEdit}
+          onConfirmEdit={handleConfirmEdit}
+          onDelete={handleDelete}
+          onImageClick={handleImageClick}
+          onOpenFile={handleOpenFile}
+        />
+      ))}
       <div />
     </div>
   );

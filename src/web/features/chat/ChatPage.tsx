@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { lazy, startTransition, Suspense, useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import type { AttachmentDTO, ChoiceAnswerItemDTO, ChoiceRequestDTO, ConversationDTO, MessageDTO, MessageSkillRef, SearchMessageResultDTO, UserDTO, WorkspaceFilesDTO } from '../../shared/types';
 import type { ViewerFile } from '../viewer/viewerFile';
@@ -521,10 +521,27 @@ type ActiveTask = ConversationDeltaBufferState & {
 
 const viteEnv = (import.meta as ImportMeta & { readonly env: Record<string, string | undefined> }).env;
 const streamingMarkdownInterval = normalizeStreamingMarkdownInterval(viteEnv.VITE_STREAM_MARKDOWN_INTERVAL_MS);
+let streamingRenderChars = 0;
+function streamingFlushDelay() {
+  if (typeof document !== 'undefined' && document.hidden) return 1000;
+  if (streamingRenderChars > 48000) return 480;
+  if (streamingRenderChars > 24000) return 300;
+  if (streamingRenderChars > 12000) return 200;
+  if (streamingRenderChars > 6000) return 140;
+  return Math.max(streamingMarkdownInterval, 80);
+}
 const deltaFlushScheduler: DeltaFlushScheduler = {
-  schedule: callback => window.setTimeout(callback, streamingMarkdownInterval),
+  schedule: callback => window.setTimeout(callback, streamingFlushDelay()),
   cancel: handle => window.clearTimeout(handle),
 };
+
+const EMPTY_ATTACHMENTS: AttachmentDTO[] = [];
+
+function useEvent<Args extends unknown[], Result>(callback: (...args: Args) => Result): (...args: Args) => Result {
+  const ref = useRef(callback);
+  ref.current = callback;
+  return useCallback((...args: Args) => ref.current(...args), []);
+}
 
 type Refill = { text: string; key: number; skills?: MessageSkillRef[] };
 type JumpTarget = { conversationId: string; messageId: string };
@@ -1125,7 +1142,7 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
   const workspace = currentConversationId ? workspaces[currentConversationId] : undefined;
   const { usage: contextUsage, refresh: refreshContextUsage, acceptStream: acceptContextUsage, forget: forgetContextUsage } = useContextUsage(currentConversationId);
   const messages = messagesByConversation[currentKey] || [];
-  const pending = pendingByConversation[currentKey] || [];
+  const pending = pendingByConversation[currentKey] || EMPTY_ATTACHMENTS;
   const refill = refillByConversation[currentKey];
   const currentTask = tasksRef.current.get(currentKey);
   const hasStreamingMessage = messages.some(message => message.status === 'streaming');
@@ -1176,6 +1193,35 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
     setViewerFile(file);
     // 窄桌面下先收起左侧栏，避免三段并排把聊天区压得过窄。
     if (typeof window !== 'undefined' && window.innerWidth >= 800 && window.innerWidth < 1240) setSidebarCollapsed(true);
+  }
+
+  async function uploadImage(file: File) {
+    const uploadKey = currentRef.current || EMPTY_CONVERSATION_KEY;
+    // 上传前先压缩大图（最长边 2048、WebP），失败时回退原文件。
+    const uploadFile = await compressImageFile(file);
+    const validationError = getUploadValidationError(uploadFile);
+    if (validationError) {
+      setConversationError(resolveKey(uploadKey), validationError);
+      return;
+    }
+    try {
+      const conversationId = await ensureUploadConversation(uploadKey);
+      const result = await api.upload(uploadFile, conversationId);
+      const targetKey = resolveKey(uploadKey);
+      setPendingByConversation(cache => ({ ...cache, [targetKey]: [...(cache[targetKey] || []), result.attachment] }));
+    } catch (cause) {
+      setConversationError(resolveKey(uploadKey), cause instanceof Error ? `上传失败：${cause.message}` : '上传失败，请重试');
+    }
+  }
+
+  async function createNewConversation() {
+    const conversation = (await api.createConversation()).conversation;
+    setConvs(currentConversations => [
+      ...currentConversations.filter(candidate => candidate.pinned_at),
+      conversation,
+      ...currentConversations.filter(candidate => !candidate.pinned_at),
+    ]);
+    selectConversation(conversation.id);
   }
 
   useEffect(() => {
@@ -1236,9 +1282,16 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
     const pending = drainConversationDelta(task, deltaFlushScheduler);
     if (!pending) return;
     const targetKey = resolveKey(pending.targetKey);
-    updateMessages(targetKey, currentMessages => currentMessages.map(message => message.id === pending.assistantId
-      ? { ...message, content: message.content + pending.text }
-      : message));
+    const targetMessages = messagesByConversationRef.current[targetKey] || [];
+    const current = targetMessages.find(message => message.id === pending.assistantId);
+    // 内容越长，单次 Markdown 解析越重；按体积降低刷新频率，避免长时间占满主线程。
+    streamingRenderChars = (current?.content.length || 0) + pending.text.length;
+    // 流式增量属于非紧急更新，交给过渡调度，保证输入与滚动始终可响应。
+    startTransition(() => {
+      updateMessages(targetKey, currentMessages => currentMessages.map(message => message.id === pending.assistantId
+        ? { ...message, content: message.content + pending.text }
+        : message));
+    });
   }
 
   function queueTaskDelta(task: ActiveTask, text: string, targetKey: string, assistantId: string) {
@@ -2385,6 +2438,27 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
     bumpTasks();
   }
 
+  const stableSend = useEvent(send);
+  const stableCancel = useEvent(cancelCurrentRequest);
+  const stableUploadImage = useEvent(uploadImage);
+  const stableOpenWorkspace = useEvent(openWorkspace);
+  const stableImageClick = useEvent((src: string, alt: string) => setImagePreview({ src, alt }));
+  const stableRemoveImage = useEvent((id: string) => setPendingByConversation(cache => ({
+    ...cache,
+    [currentKey]: (cache[currentKey] || []).filter(attachment => attachment.id !== id)
+  })));
+  const stableOpenViewerFile = useEvent(openViewerFile);
+  const stableOpenStudio = useEvent(openStudio);
+  const stableOpenSearch = useEvent(() => setSearchOpen(true));
+  const stableSelectConversation = useEvent(selectConversation);
+  const stableNewConversation = useEvent(createNewConversation);
+  const stablePinConversation = useEvent(pinConversation);
+  const stableRenameConversation = useEvent((conversation: ConversationDTO, trigger: HTMLButtonElement) => setRenameConversationTarget({ conversation, trigger }));
+  const stableShareConversation = useEvent((conversation: ConversationDTO) => setShareTarget(conversation));
+  const stableDeleteConversation = useEvent((conversation: ConversationDTO, trigger: HTMLButtonElement) => setDeleteConversationTarget({ conversation, trigger }));
+  const stableLogout = useEvent(() => { abortAllTasks(); onLogout(); });
+  const stableCloseViewer = useEvent(() => setViewerFile(undefined));
+
   return (
     <div
       className="app"
@@ -2409,7 +2483,7 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
         </button>
         <strong className="brand">chat-lite</strong>
         <span className="user-email">{profile.email}</span>
-        <ProfileMenu user={profile} onUserChange={setProfile} onLogout={() => { abortAllTasks(); onLogout(); }} onOpenFile={openViewerFile} />
+        <ProfileMenu user={profile} onUserChange={setProfile} onLogout={stableLogout} onOpenFile={stableOpenViewerFile} />
       </header>
       <div className={`layout${sidebarCollapsed ? ' sidebar-collapsed' : ''}`}>
         <button ref={drawerBackdropRef} className={drawerBackdropVisible ? 'drawer-backdrop is-open' : 'drawer-backdrop'} aria-label="关闭会话" onClick={() => setDrawerOpen(false)} />
@@ -2421,22 +2495,14 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
             searchTriggerRef={searchTriggerRef}
             studioOpen={studioOpen}
             studioUnread={studioUnread}
-            onOpenStudio={openStudio}
-            onSearch={() => setSearchOpen(true)}
-            onSelect={selectConversation}
-            onNew={async () => {
-              const conversation = (await api.createConversation()).conversation;
-              setConvs(currentConversations => [
-                ...currentConversations.filter(candidate => candidate.pinned_at),
-                conversation,
-                ...currentConversations.filter(candidate => !candidate.pinned_at),
-              ]);
-              selectConversation(conversation.id);
-            }}
-            onPin={pinConversation}
-            onRename={(conversation, trigger) => setRenameConversationTarget({ conversation, trigger })}
-            onShare={conversation => setShareTarget(conversation)}
-            onDelete={(conversation, trigger) => setDeleteConversationTarget({ conversation, trigger })}
+            onOpenStudio={stableOpenStudio}
+            onSearch={stableOpenSearch}
+            onSelect={stableSelectConversation}
+            onNew={stableNewConversation}
+            onPin={stablePinConversation}
+            onRename={stableRenameConversation}
+            onShare={stableShareConversation}
+            onDelete={stableDeleteConversation}
           />
         </div>
         <main className="chat">
@@ -2456,8 +2522,8 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
             onCancelEdit={() => setEditingMessageId(undefined)}
             onConfirmEdit={(message, text) => void confirmEdit(message, text)}
             onDelete={requestDelete}
-            onImageClick={(src, alt) => setImagePreview({ src, alt })}
-            onOpenFile={openViewerFile}
+            onImageClick={stableImageClick}
+            onOpenFile={stableOpenViewerFile}
             jumpMessageId={jumpTarget && jumpTarget.conversationId === currentConversationId ? jumpTarget.messageId : undefined}
             jumpReady={jumpReady}
             hasOlder={messageWindows[currentKey]?.hasOlder === true}
@@ -2483,7 +2549,7 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
             /> : <MessageInput
               conversationId={currentConversationId}
               contextUsage={contextUsage}
-              onWorkspace={openWorkspace}
+              onWorkspace={stableOpenWorkspace}
               disabled={Boolean(editingMessageId) || Boolean(deleteTarget)}
               sending={Boolean(currentTask) || conversationStreaming}
               refillText={refill?.text}
@@ -2492,31 +2558,11 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
               draftUserId={user.id}
               draftConversationKey={currentKey}
               pending={pending}
-              onSend={send}
-              onCancel={cancelCurrentRequest}
-              onRemoveImage={id => setPendingByConversation(cache => ({
-                ...cache,
-                [currentKey]: (cache[currentKey] || []).filter(attachment => attachment.id !== id)
-              }))}
-              onPreviewImage={(src, alt) => setImagePreview({ src, alt })}
-              onImage={async file => {
-                const uploadKey = currentRef.current || EMPTY_CONVERSATION_KEY;
-                // 上传前先压缩大图（最长边 2048、WebP），失败时回退原文件。
-                const uploadFile = await compressImageFile(file);
-                const validationError = getUploadValidationError(uploadFile);
-                if (validationError) {
-                  setConversationError(resolveKey(uploadKey), validationError);
-                  return;
-                }
-                try {
-                  const conversationId = await ensureUploadConversation(uploadKey);
-                  const result = await api.upload(uploadFile, conversationId);
-                  const targetKey = resolveKey(uploadKey);
-                  setPendingByConversation(cache => ({ ...cache, [targetKey]: [...(cache[targetKey] || []), result.attachment] }));
-                } catch (cause) {
-                  setConversationError(resolveKey(uploadKey), cause instanceof Error ? `上传失败：${cause.message}` : '上传失败，请重试');
-                }
-              }}
+              onSend={stableSend}
+              onCancel={stableCancel}
+              onRemoveImage={stableRemoveImage}
+              onPreviewImage={stableImageClick}
+              onImage={stableUploadImage}
             />}
           </div>
         {workspaceOpen && Boolean(currentConversationId) && <Suspense fallback={null}><WorkspaceDialog
@@ -2527,12 +2573,12 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
           error={workspace?.error}
           onClose={() => setWorkspaceOpen(false)}
           onRefresh={() => { if (currentConversationId) void loadWorkspace(currentConversationId); }}
-          onOpenFile={openViewerFile}
+          onOpenFile={stableOpenViewerFile}
         /></Suspense>}
         {imagePreview && <Suspense fallback={null}><ImageLightbox src={imagePreview.src} alt={imagePreview.alt} onClose={() => setImagePreview(undefined)} /></Suspense>}
           </>}
         </main>
-        {viewerFile && <Suspense fallback={null}><ViewerPanel file={viewerFile} onClose={() => setViewerFile(undefined)} /></Suspense>}
+        {viewerFile && <Suspense fallback={null}><ViewerPanel file={viewerFile} onClose={stableCloseViewer} /></Suspense>}
       </div>
       <ConversationSearch
         open={searchOpen}

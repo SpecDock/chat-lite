@@ -1,4 +1,4 @@
-import { useCallback, useState, type RefObject } from 'react';
+import { memo, useCallback, useState, type RefObject } from 'react';
 import { Ellipsis, Image as ImageIcon, Search } from 'lucide-react';
 import type { ConversationDTO } from '../../shared/types';
 import type { ConversationActivity } from './conversationActivity';
@@ -27,7 +27,7 @@ type MenuTarget = {
   row: HTMLDivElement;
 };
 
-export default function ConversationList({ conversations, currentId, statuses, searchTriggerRef, studioOpen, studioUnread, onOpenStudio, onSearch, onSelect, onNew, onPin, onRename, onShare, onDelete }: Props) {
+function ConversationList({ conversations, currentId, statuses, searchTriggerRef, studioOpen, studioUnread, onOpenStudio, onSearch, onSelect, onNew, onPin, onRename, onShare, onDelete }: Props) {
   const [menuTarget, setMenuTarget] = useState<MenuTarget>();
   const [pinningIds, setPinningIds] = useState<Set<string>>(() => new Set());
   const closeMenu = useCallback(() => setMenuTarget(undefined), []);
@@ -100,3 +100,5 @@ export default function ConversationList({ conversations, currentId, statuses, s
     />}
   </aside>;
 }
+
+export default memo(ConversationList);

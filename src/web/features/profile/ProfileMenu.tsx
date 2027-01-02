@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { gsap } from 'gsap';
 import { useGSAP } from '@gsap/react';
@@ -21,7 +21,7 @@ const dialogTitles: Record<Exclude<Dialog, null>, string> = {
   settings: '设置',
 };
 
-export default function ProfileMenu({ user, onUserChange, onLogout, onOpenFile }: { user: UserDTO; onUserChange: (user: UserDTO) => void; onLogout?: () => void | Promise<void>; onOpenFile?: (file: ViewerFile) => void }) {
+function ProfileMenu({ user, onUserChange, onLogout, onOpenFile }: { user: UserDTO; onUserChange: (user: UserDTO) => void; onLogout?: () => void | Promise<void>; onOpenFile?: (file: ViewerFile) => void }) {
   const [open, setOpen] = useState(false);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [settingsTab, setSettingsTab] = useState<'personal' | 'skills'>('personal');
@@ -168,3 +168,5 @@ export default function ProfileMenu({ user, onUserChange, onLogout, onOpenFile }
     </div>, document.body)}
   </div>;
 }
+
+export default memo(ProfileMenu);

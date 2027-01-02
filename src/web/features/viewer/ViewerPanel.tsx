@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import DOMPurify from 'dompurify';
 import MarkdownIt from 'markdown-it';
 import taskLists from 'markdown-it-task-lists';
@@ -101,7 +101,7 @@ function clampViewerWidth(value: number) {
   return Math.round(Math.min(Math.max(value, MIN_VIEWER_WIDTH), max));
 }
 
-export default function ViewerPanel({ file, onClose }: { file: ViewerFile; onClose: () => void }) {
+function ViewerPanel({ file, onClose }: { file: ViewerFile; onClose: () => void }) {
   const [width, setWidth] = useState(() => clampViewerWidth(storedViewerWidth()));
   const [resizing, setResizing] = useState(false);
   const [mode, setMode] = useState<'preview' | 'source'>('preview');
@@ -287,3 +287,5 @@ export default function ViewerPanel({ file, onClose }: { file: ViewerFile; onClo
     </aside>
   );
 }
+
+export default memo(ViewerPanel);

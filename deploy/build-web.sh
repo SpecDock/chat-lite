@@ -29,7 +29,7 @@ cache=()
 if [ "$NO_CACHE" = "1" ]; then
   cache=(--no-cache)
 fi
-vite_ms="${VITE_STREAM_MARKDOWN_INTERVAL_MS:-50}"
+vite_ms="${VITE_STREAM_MARKDOWN_INTERVAL_MS:-80}"
 mirror_prefix="docker.m.daocloud.io/library"
 official_prefix="docker.io/library"
 

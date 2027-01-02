@@ -1814,14 +1814,12 @@ input:focus, textarea:focus {
   gap: 5px;
   border: 1px solid var(--hairline-soft);
   border-radius: 6px;
-  background: color-mix(in srgb, var(--surface-raised) 82%, transparent);
+  background: color-mix(in srgb, var(--surface-raised) 90%, transparent);
   color: var(--muted);
   font-size: 12px;
   line-height: 1;
   cursor: pointer;
   transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
 }
 
 .message-action-btn svg { flex: 0 0 auto; }
@@ -2322,8 +2320,8 @@ input:focus, textarea:focus {
     color-mix(in srgb, var(--canvas) 42%, transparent) 66%,
     transparent 100%
   );
-  -webkit-backdrop-filter: blur(7px);
-  backdrop-filter: blur(7px);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
   -webkit-mask-image: linear-gradient(
     to top,
     #000 0%,
@@ -2340,7 +2338,11 @@ input:focus, textarea:focus {
   );
 }
 @media (max-width: 640px) {
-  .chat-dock::before { height: 56px; }
+  .chat-dock::before {
+    height: 56px;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 
 @supports (scrollbar-gutter: stable both-edges) {

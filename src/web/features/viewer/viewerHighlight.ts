@@ -5,9 +5,13 @@ import { loadShikiLanguage, SHIKI_THEME_NAME } from '../messages/shikiHighlighte
  * <code> element so it can be dropped into the viewer's themed <pre> shell.
  * Returns null when the language is unavailable or highlighting fails.
  */
+const VIEWER_HIGHLIGHT_MAX_CHARS = 30000;
+
 export async function highlightToInnerHtml(code: string, language: string): Promise<string | null> {
   const requested = language.trim();
   if (!requested) return null;
+  // 大文件高亮会生成海量 span，阻塞主线程并拖慢滚动，直接回退为纯文本展示。
+  if (code.length > VIEWER_HIGHLIGHT_MAX_CHARS) return null;
   try {
     const result = await loadShikiLanguage(requested);
     if (!result) return null;
