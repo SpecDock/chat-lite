@@ -220,3 +220,27 @@ export interface SharedConversationDTO {
   sharedAt: string;
   messages: SharedMessageDTO[];
 }
+
+export interface ChoiceOptionDTO {
+  label: string;
+  description?: string;
+}
+
+export interface ChoiceQuestionDTO {
+  id: string;
+  header?: string;
+  question: string;
+  multiSelect: boolean;
+  options: ChoiceOptionDTO[];
+}
+
+export interface ChoiceRequestDTO {
+  id: string;
+  questions: ChoiceQuestionDTO[];
+}
+
+export interface ChoiceAnswerItemDTO {
+  questionId: string;
+  selected?: string[];
+  other?: string;
+}

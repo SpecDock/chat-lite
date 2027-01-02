@@ -1,0 +1,275 @@
+/* Interactive choice prompt: replaces the composer while the agent waits for a decision.
+   All colors come from the active theme's --t-* tokens so every built-in and custom theme applies. */
+.choice-prompt {
+  width: min(var(--conversation-content-width), 100%);
+  margin: 0 auto 10px;
+  padding: 14px 16px 12px;
+  border: 1px solid var(--t-field-line);
+  border-radius: calc(var(--t-radius) + 4px);
+  background: var(--t-raised);
+  color: var(--t-ink);
+  font-family: var(--t-font-family);
+  box-shadow: 0 8px 28px color-mix(in srgb, var(--t-ink) 12%, transparent);
+  animation: choice-prompt-in 160ms ease;
+}
+
+@keyframes choice-prompt-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.choice-prompt__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.choice-prompt__badge {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--t-primary-soft);
+  color: var(--t-primary-deep);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.choice-prompt__hint {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--t-ink-soft);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.choice-prompt__skip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--t-radius);
+  background: transparent;
+  color: var(--t-ink-soft);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.choice-prompt__skip:hover:not(:disabled) {
+  background: var(--t-wash-hover);
+  color: var(--t-ink);
+}
+
+.choice-prompt__skip:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.choice-prompt__questions {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-height: min(46vh, 420px);
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.choice-prompt__question + .choice-prompt__question {
+  padding-top: 12px;
+  border-top: 1px solid var(--t-hairline);
+}
+
+.choice-prompt__title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.choice-prompt__index {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--t-secondary);
+  color: var(--t-secondary-foreground);
+  font-size: 11px;
+  font-weight: 600;
+  flex: 0 0 auto;
+}
+
+.choice-prompt__header {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--t-accent);
+  color: var(--t-accent-foreground);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.choice-prompt__text {
+  color: var(--t-ink);
+  font-weight: 550;
+}
+
+.choice-prompt__multi {
+  color: var(--t-ink-soft);
+  font-size: 11px;
+}
+
+.choice-prompt__options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px;
+}
+
+.choice-prompt__option {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  width: 100%;
+  min-height: 46px;
+  padding: 9px 11px;
+  border: 1px solid var(--t-field-line);
+  border-radius: var(--t-radius);
+  background: var(--t-field);
+  color: var(--t-ink);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.choice-prompt__option:hover:not(:disabled) {
+  background: var(--t-wash-rest);
+  border-color: var(--t-primary);
+}
+
+.choice-prompt__option.is-selected {
+  border-color: var(--t-primary);
+  background: var(--t-primary-soft);
+}
+
+.choice-prompt__option:focus-visible,
+.choice-prompt__other-input:focus-visible,
+.choice-prompt__submit:focus-visible {
+  outline: 2px solid var(--t-ring);
+  outline-offset: 1px;
+}
+
+.choice-prompt__option:disabled { opacity: 0.6; cursor: not-allowed; }
+
+.choice-prompt__marker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  margin-top: 1px;
+  border: 1px solid var(--t-field-line);
+  border-radius: 5px;
+  background: var(--t-raised);
+  color: var(--t-primary-foreground);
+  flex: 0 0 auto;
+}
+
+.choice-prompt__option.is-selected .choice-prompt__marker {
+  border-color: var(--t-primary);
+  background: var(--t-primary);
+}
+
+.choice-prompt__option--other .choice-prompt__marker {
+  color: var(--t-ink-soft);
+}
+
+.choice-prompt__option--other.is-selected .choice-prompt__marker {
+  color: var(--t-primary-foreground);
+}
+
+.choice-prompt__option-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.choice-prompt__option-label {
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.4;
+  color: var(--t-ink);
+}
+
+.choice-prompt__option-desc {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--t-ink-soft);
+}
+
+.choice-prompt__other-input {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--t-field-line);
+  border-radius: var(--t-radius);
+  background: var(--t-field);
+  color: var(--t-ink);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.choice-prompt__other-input::placeholder { color: var(--t-ink-soft); }
+
+.choice-prompt__error {
+  margin-top: 8px;
+  color: var(--t-destructive-text);
+  font-size: 12px;
+}
+
+.choice-prompt__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.choice-prompt__shortcut {
+  color: var(--t-ink-soft);
+  font-size: 11px;
+}
+
+.choice-prompt__submit {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border: 1px solid transparent;
+  border-radius: var(--t-radius);
+  background: var(--t-primary);
+  color: var(--t-primary-foreground);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.choice-prompt__submit:hover:not(:disabled) { background: var(--t-primary-deep); }
+.choice-prompt__submit:disabled { opacity: 0.6; cursor: not-allowed; }
+
+@media (max-width: 640px) {
+  .choice-prompt { padding: 12px; }
+  .choice-prompt__options { grid-template-columns: 1fr; }
+  .choice-prompt__hint { display: none; }
+  .choice-prompt__shortcut { display: none; }
+}

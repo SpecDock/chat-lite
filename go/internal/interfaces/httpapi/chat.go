@@ -38,6 +38,7 @@ var (
 
 func (a *App) registerChat(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/chat", a.withAuth(a.chat))
+	mux.HandleFunc("POST /api/conversations/{id}/questions/{questionId}/answer", a.withAuth(a.answerUserChoice))
 }
 
 func reasoningEffort(body map[string]any) string {
@@ -341,7 +342,7 @@ func (a *App) chat(w http.ResponseWriter, r *http.Request) {
 		log.Printf("[conversation-context] conversation=%s accepted_user=%s load_failed_snapshot_not_updated err=%v", conversationID, userMessageID, loadErr)
 		err = loadErr
 	} else {
-		err = chat.Run(runCtx, a.Pool, chat.Input{UserID: user.UserID, ConversationID: conversationID, CustomSystemPrompt: customPrompt, UserMessageID: userMessageID, AssistantMessageID: assistantID, UserInput: userInput, Summary: visibility.StripThinkBlocks(summary), ReasoningEffort: reasoningEffort(body), AttachmentIDs: attachmentIDs, SkillRefs: skillRefs, History: history, Prior: prior, Saved: &saved, Persist: persist, Lease: lease}, func(event chat.Event) {
+		err = chat.Run(runCtx, a.Pool, chat.Input{UserID: user.UserID, ConversationID: conversationID, CustomSystemPrompt: customPrompt, UserMessageID: userMessageID, AssistantMessageID: assistantID, UserInput: userInput, Summary: visibility.StripThinkBlocks(summary), ReasoningEffort: reasoningEffort(body), AttachmentIDs: attachmentIDs, SkillRefs: skillRefs, History: history, Prior: prior, Saved: &saved, Persist: persist, Lease: lease, AskUser: a.askUserChoice(ctx, user.UserID, conversationID, clientGone, writeLive)}, func(event chat.Event) {
 			switch event.Type {
 			case "think":
 				appendThink(event.Text)

@@ -1,4 +1,4 @@
-import type { AttachmentDTO, ContextUsage, ConversationDTO, ConversationShareDTO, ExecutionCardDTO, MessageDTO, MonitorPayload, PersonalizationDTO, SearchMessagesResponseDTO, SharedConversationDTO, SkillDTO, SkillPayload, ThemeDTO, ThemePayload, ThemeVersionDTO, UsageDTO, UserDTO, WorkspaceFilesDTO } from '../types';
+import type { AttachmentDTO, ChoiceAnswerItemDTO, ChoiceRequestDTO, ContextUsage, ConversationDTO, ConversationShareDTO, ExecutionCardDTO, MessageDTO, MonitorPayload, PersonalizationDTO, SearchMessagesResponseDTO, SharedConversationDTO, SkillDTO, SkillPayload, ThemeDTO, ThemePayload, ThemeVersionDTO, UsageDTO, UserDTO, WorkspaceFilesDTO } from '../types';
 
 async function parse<T>(res: Response): Promise<T> {
   const data = await res.json().catch(() => ({}));
@@ -57,6 +57,7 @@ export const api = {
   renameConversation: (id: string, title: string) => fetch(`/api/conversations/${id}`, { method: 'PATCH', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title }) }).then(r => parse<{ conversation: ConversationDTO }>(r)),
   deleteConversation: (id: string) => fetch(`/api/conversations/${id}`, { method: 'DELETE', credentials: 'include' }).then(r => parse<{ ok: boolean }>(r)),
   stopGeneration: (id: string) => fetch(`/api/conversations/${id}/stop`, { method: 'POST', credentials: 'include' }).then(r => parse<{ ok: boolean }>(r)),
+  answerConversationChoice: (conversationId: string, questionId: string, body: { action: 'submit' | 'cancel'; answers?: ChoiceAnswerItemDTO[] }) => fetch(`/api/conversations/${conversationId}/questions/${questionId}/answer`, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json', 'X-Conversation-ID': conversationId }, body: JSON.stringify(body) }).then(r => parse<{ ok: boolean }>(r)),
   contextUsage: (id: string, signal: AbortSignal) => fetch(`/api/conversations/${id}/context-usage`, { credentials: 'include', cache: 'no-store', signal }).then(r => parse<{ contextUsage: ContextUsage | null }>(r)),
   deleteMessage: (conversationId: string, userMessageId: string) => fetch(`/api/conversations/${conversationId}/messages/${userMessageId}`, { method: 'DELETE', credentials: 'include' }).then(r => parse<{ ok: boolean; conversationDeleted: boolean }>(r)),
   conversationShare: (id: string) => fetch(`/api/conversations/${id}/share`, { credentials: 'include', cache: 'no-store' }).then(r => parse<ConversationShareDTO>(r)),
@@ -136,6 +137,7 @@ export type ChatStreamData = Partial<ExecutionCardDTO> & {
 };
 
 type ChatStreamEvent = [event: 'context_usage', data: ContextUsage]
+  | [event: 'choice_request', data: ChoiceRequestDTO]
   | [event: 'meta' | 'think' | 'delta' | 'execution' | 'done' | 'cancelled' | 'error', data: ChatStreamData];
 
 export function reasoningEffort() {
@@ -167,6 +169,7 @@ export async function streamChat(conversationId: string | undefined, message: st
         case 'context_usage':
           onEvent(event, data);
           break;
+        case 'choice_request':
         case 'meta':
         case 'think':
         case 'delta':

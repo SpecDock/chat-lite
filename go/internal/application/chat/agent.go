@@ -44,6 +44,7 @@ const systemPrompt = `你是 Chat Lite 的对话助手。每一轮都使用同�
 - 只有结构化 tool_calls 才算调用。不要在正文承诺或宣称已经搜索或调用了工具；调用后等待真实结果。失败、被拒绝、来源冲突或证据不足时如实说明，不得假装成功。同一调用被预算拒绝或失败后不要用相同参数重试。
 - 同轮工具由服务端按顺序执行。后一步依赖前一步结果时必须分轮。
 - todo_write 只用于多步骤或复杂任务。由你判断当前任务是否需要规划；需要时先列出步骤，每完成或切换一步就更新状态。简单问答、单次搜索、单次计算不要调用。这个工具不执行任何操作。
+- ask_user_question 用于必须让用户本人在明确方案间做决策的场景（例如实现路线、视觉风格、输出范围、二选一分支），且无法从用户原话或上下文推断。每次 1 到 4 题、每题 2 到 4 个选项；选项 label 简短不重复，可用 description 补充取舍；「其他」由界面自动提供，不要写进 options。用户能直接回答的问题、你自己能决定的细节、闲聊与写作，都不要调用。调用后等待真实答案，不要把问题写在正文里代替工具调用。
 - 可外部核验的重要事实，包括数字、日期、价格和专业结论，只基于用户内容、当前图片、历史、RAG 和 ToolMessage。已经知道具体网址时先 fetch，不猜测。不知道网址时再 web_search。闲聊、创作、情绪陪伴和改写无需搜索；若加入可核验事实，仍遵守本条。
 - 疾病、药品、治疗、剂量、禁忌、检查和相互作用等医学问题，用不同 query 多次 web_search 并对比来源。回答末尾精确追加：AI生成仅供参考。
 - fetch：抓取一个已知网址的正文。你知道项目、文档或页面在哪个网站时优先调用，不要先搜索。它不执行 JavaScript。返回页面不存在或无法连接时，再用 web_search 查找新网址，然后对搜到的网址重新 fetch。不要反复抓同一个失败网址。
@@ -95,6 +96,7 @@ type Input struct {
 	Saved                                                       *[]any
 	Persist                                                     func(messages []any) error
 	Lease                                                       *ConversationLease
+	AskUser                                                     func(context.Context, ChoiceRequest) (ChoiceAnswer, error)
 }
 
 type imageCandidate struct {
@@ -638,6 +640,12 @@ func executeTool(ctx context.Context, pool *pgxpool.Pool, in Input, ensureWork f
 	}
 	*recent = append(*recent, sig{name, signature})
 	switch name {
+	case "ask_user_question":
+		text, err := executeUserChoiceTool(ctx, in, args)
+		if err != nil {
+			return "", nil, nil
+		}
+		return text, nil, nil
 	case "todo_write":
 		return runTodo(args)
 	case "fetch":
@@ -1174,6 +1182,37 @@ func candidateHas(items []imageCandidate, id string) bool {
 
 func openAITools() []any {
 	return []any{
+		tool("ask_user_question", "在需要用户本人从明确选项中做决策、且无法从上下文推断时调用，界面会把输入框切换为选择题（含「其他」自定义输入）。questions 为 1 到 4 题；每题 question 必填，header 为不超过 12 字的短标签，multiSelect 表示是否多选，options 为 2 到 4 个 {label, description}；「其他」由界面隐式提供，不要写进 options。仅用于真正需要用户拍板的分支，不要用于普通问答或能自行决定的细节。", map[string]any{
+			"questions": map[string]any{
+				"type":        "array",
+				"minItems":    1,
+				"maxItems":    maxChoiceQuestions,
+				"description": "要向用户提出的问题列表，按原顺序展示与回答",
+				"items": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"question":    map[string]any{"type": "string", "minLength": 1, "description": "问题正文"},
+						"header":      map[string]any{"type": "string", "description": "不超过 12 字的短标题，如「方案」「风格」"},
+						"multiSelect": map[string]any{"type": "boolean", "description": "是否允许多选，默认 false"},
+						"options": map[string]any{
+							"type":        "array",
+							"minItems":    minChoiceOptions,
+							"maxItems":    maxChoiceOptions,
+							"description": "2 到 4 个候选选项，label 不重复；「其他」无需填写",
+							"items": map[string]any{
+								"type": "object",
+								"properties": map[string]any{
+									"label":       map[string]any{"type": "string", "minLength": 1, "description": "简短选项名称"},
+									"description": map[string]any{"type": "string", "description": "选项说明与取舍"},
+								},
+								"required": []string{"label"},
+							},
+						},
+					},
+					"required": []string{"question", "options"},
+				},
+			},
+		}, []string{"questions"}),
 		tool("view_image", "查看本轮提供的历史图片候选。用户引用之前上传或生成的图片、需要识别或分析其内容时调用。只能传候选摘要中给出的 attachmentId；成功后下一轮请求会看到图片本体。当前轮上传图片已直接可见，不需要调用此工具。", map[string]any{"attachmentId": map[string]any{"type": "string", "minLength": 1, "description": "历史用户图或生成图候选中的 attachmentId"}}, []string{"attachmentId"}),
 		tool("fetch", "抓取一个已知网址的正文。已经知道项目、文档或页面的网址时优先调用，不要先搜索。只接受 http 或 https，不执行 JavaScript。页面不存在或无法连接时不要反复抓同一个网址，改用 web_search 找到新网址后再调用。不知道具体网址的模糊问题不要使用本工具。", map[string]any{"url": map[string]any{"type": "string", "minLength": 1, "description": "要抓取的 http 或 https 网址"}}, []string{"url"}),
 		tool("web_search", "不知道具体网址时的联网搜索。用于模糊查询、实时信息、事实核验，或 fetch 失败后查找新网址。已经有明确网址时不要用本工具代替 fetch。医药问题可用不同 query 多次查询和比对。不要用于纯写作、翻译或闲聊。", map[string]any{"query": map[string]any{"type": "string", "minLength": 1, "description": "搜索查询词；尽量保留用户原话的关键实体，避免额外修饰"}}, []string{"query"}),

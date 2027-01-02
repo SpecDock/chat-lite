@@ -1,11 +1,12 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import type { AttachmentDTO, ConversationDTO, MessageDTO, MessageSkillRef, SearchMessageResultDTO, UserDTO, WorkspaceFilesDTO } from '../../shared/types';
+import type { AttachmentDTO, ChoiceAnswerItemDTO, ChoiceRequestDTO, ConversationDTO, MessageDTO, MessageSkillRef, SearchMessageResultDTO, UserDTO, WorkspaceFilesDTO } from '../../shared/types';
 import { api, reasoningEffort, streamChat, type ChatStreamData } from '../../shared/api/client';
 import ConversationList from './ConversationList';
 import ConversationSearch from './ConversationSearch';
 import DeleteConversationDialog from './DeleteConversationDialog';
 import DeleteMessageDialog from './DeleteMessageDialog';
 import MessageInput from './MessageInput';
+import ChoicePrompt from './ChoicePrompt';
 import MessageList from './MessageList';
 import RenameConversationDialog from './RenameConversationDialog';
 import { draftBlocksFromText, moveDraft, readAllPending, removeDraft, saveAllPending, writeDraft } from './chatDrafts';
@@ -555,6 +556,9 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
   const [messagesByConversation, setMessagesByConversation] = useState<Record<string, MessageDTO[]>>({});
   const [messageWindows, setMessageWindows] = useState<Record<string, MessageWindow>>({});
   const [pendingByConversation, setPendingByConversation] = useState<Record<string, AttachmentDTO[]>>(() => readAllPending(user.id));
+  const [choiceRequests, setChoiceRequests] = useState<Record<string, ChoiceRequestDTO>>({});
+  const [choiceSubmitting, setChoiceSubmitting] = useState(false);
+  const [choiceError, setChoiceError] = useState('');
   const [refillByConversation, setRefillByConversation] = useState<Record<string, Refill>>({});
   const [errorsByConversation, setErrorsByConversation] = useState<Record<string, string>>({});
   const [activities, setActivities] = useState<ConversationActivities>(() => parseUnreadActivities(safeGetItem(activityStorageKey)));
@@ -1812,7 +1816,21 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
         }
       }
       const targetKey = options.getTargetKey();
+      if (event === 'choice_request') {
+        const request = data as unknown as ChoiceRequestDTO;
+        if (request?.id && Array.isArray(request.questions)) {
+          setChoiceError('');
+          setChoiceRequests(current => ({ ...current, [targetKey]: request }));
+        }
+        return;
+      }
       if (isTerminal) {
+        setChoiceRequests(current => {
+          if (!current[targetKey]) return current;
+          const next = { ...current };
+          delete next[targetKey];
+          return next;
+        });
         const conversationId = conversationIdForKey(targetKey);
         if (!options.task.streamTerminal && conversationId) {
           refreshWorkspaceAfterTurn(conversationId, options.task.turnId);
@@ -1905,8 +1923,38 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
     stops.set(conversationId, stopping);
   }
 
+  async function respondToChoice(request: ChoiceRequestDTO, action: 'submit' | 'cancel', answers?: ChoiceAnswerItemDTO[]) {
+    const key = currentRef.current || EMPTY_CONVERSATION_KEY;
+    const conversationId = conversationIdForKey(key);
+    if (!conversationId) {
+      setChoiceError('会话尚未建立，请重试');
+      return;
+    }
+    setChoiceSubmitting(true);
+    setChoiceError('');
+    try {
+      await api.answerConversationChoice(conversationId, request.id, { action, answers });
+      setChoiceRequests(current => {
+        if (!current[key]) return current;
+        const next = { ...current };
+        delete next[key];
+        return next;
+      });
+    } catch (cause) {
+      setChoiceError(cause instanceof Error ? cause.message : '提交失败，请重试');
+    } finally {
+      setChoiceSubmitting(false);
+    }
+  }
+
   function cancelCurrentRequest() {
     const key = currentRef.current || EMPTY_CONVERSATION_KEY;
+    setChoiceRequests(current => {
+      if (!current[key]) return current;
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
     const task = tasksRef.current.get(key);
     if (!task) {
       releaseStreaming(key);
@@ -2394,7 +2442,14 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
             }}
           />
           <div className="chat-dock">
-            <MessageInput
+            {choiceRequests[currentKey] ? <ChoicePrompt
+              key={choiceRequests[currentKey].id}
+              request={choiceRequests[currentKey]}
+              busy={choiceSubmitting}
+              error={choiceError}
+              onSubmit={answers => void respondToChoice(choiceRequests[currentKey], 'submit', answers)}
+              onCancel={() => void respondToChoice(choiceRequests[currentKey], 'cancel')}
+            /> : <MessageInput
               conversationId={currentConversationId}
               contextUsage={contextUsage}
               onWorkspace={openWorkspace}
@@ -2431,7 +2486,7 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
                   setConversationError(resolveKey(uploadKey), cause instanceof Error ? `上传失败：${cause.message}` : '上传失败，请重试');
                 }
               }}
-            />
+            />}
           </div>
         {workspaceOpen && Boolean(currentConversationId) && <Suspense fallback={null}><WorkspaceDialog
           open
