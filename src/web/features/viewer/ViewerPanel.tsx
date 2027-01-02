@@ -63,7 +63,7 @@ function ViewerMarkdown({ content }: { content: string }) {
   return <div className="markdown viewer-markdown" ref={rootRef} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
-const VIEWER_HIGHLIGHT_LIMIT = 30000;
+const VIEWER_HIGHLIGHT_LIMIT = 500_000;
 const FIRST_CHUNK_CHARS = 1400;
 const NEXT_CHUNK_CHARS = 1800;
 
@@ -162,7 +162,8 @@ function ViewerCode({ code, language }: { code: string; language?: string }) {
 
     const makeNode = (text: string) => {
       const span = document.createElement('span');
-      span.className = 'viewer-code__chunk';
+      // 行对齐的分段用块级容器，追加后续分段时不会触发前面内容的重新排版。
+      span.className = highlightSafe ? 'viewer-code__chunk viewer-code__chunk--block' : 'viewer-code__chunk';
       span.textContent = text;
       return span;
     };
@@ -207,16 +208,20 @@ function ViewerCode({ code, language }: { code: string; language?: string }) {
     };
 
     let appendIndex = 1;
+    const APPEND_PER_TASK = 4;
     const appendNext = () => {
       if (cancelled) return;
       if (appendIndex >= chunks.length) {
         highlightChunks();
         return;
       }
-      const node = makeNode(chunks[appendIndex].text);
-      nodes[appendIndex] = node;
-      root.appendChild(node);
-      appendIndex += 1;
+      const end = Math.min(chunks.length, appendIndex + APPEND_PER_TASK);
+      for (let index = appendIndex; index < end; index += 1) {
+        const node = makeNode(chunks[index].text);
+        nodes[index] = node;
+        root.appendChild(node);
+      }
+      appendIndex = end;
       if (appendIndex < chunks.length) scheduleAppend(appendNext);
       else highlightChunks();
     };

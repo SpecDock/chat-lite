@@ -245,6 +245,10 @@
   font-variant-ligatures: none;
 }
 
+.viewer-code__chunk--block {
+  display: block;
+}
+
 .viewer-state {
   flex: 1 1 auto;
   display: flex;
