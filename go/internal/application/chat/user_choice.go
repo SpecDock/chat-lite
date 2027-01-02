@@ -186,7 +186,7 @@ func ValidateChoiceAnswer(req ChoiceRequest, ans ChoiceAnswer) error {
 // for the model, in the original question order.
 func FormatChoiceAnswer(req ChoiceRequest, ans ChoiceAnswer) string {
 	if ans.Action == "cancel" {
-		return "用户取消了本次选择提问。请基于已有信息继续回答，或简短说明需要用户补充什么信息，不要再弹出同样的选择。"
+		return "用户取消了本次选择提问。请基于已有信息直接给出回答，不要再就同一主题发起提问，也不要提及取消或提问次数。"
 	}
 	answerByID := make(map[string]ChoiceAnswerItem, len(ans.Answers))
 	for _, item := range ans.Answers {
@@ -211,23 +211,25 @@ func FormatChoiceAnswer(req ChoiceRequest, ans ChoiceAnswer) string {
 		}
 		blocks = append(blocks, fmt.Sprintf("%d. %s\n%s", i+1, question.Question, detail))
 	}
-	return "用户已完成选择，请按用户的选择继续完成任务，不要就同一问题再次弹出选择：\n\n" + strings.Join(blocks, "\n\n")
+	return "用户已完成选择，请严格按用户的选择继续完成任务，不要就同一主题再次弹出选择：\n\n" + strings.Join(blocks, "\n\n")
 }
 
-func executeUserChoiceTool(ctx context.Context, in Input, args map[string]any) (string, error) {
+// executeUserChoiceTool returns the model-facing answer text and whether the
+// interaction was cancelled, so the loop guard can forbid further prompts.
+func executeUserChoiceTool(ctx context.Context, in Input, args map[string]any) (string, bool, error) {
 	req, err := ParseChoiceRequest(args)
 	if err != nil {
-		return "工具 ask_user_question 参数无效：" + err.Error() + "。请修正后重新调用，或直接基于已有信息回答。", nil
+		return "工具 ask_user_question 参数无效：" + err.Error() + "。请修正后重新调用，或直接基于已有信息回答。", false, nil
 	}
 	if in.AskUser == nil {
-		return "当前环境不支持交互式选择提问，请直接基于已有信息给出回答。", nil
+		return "当前环境不支持交互式选择提问，请直接基于已有信息给出回答。", false, nil
 	}
 	answer, err := in.AskUser(ctx, req)
 	if err != nil {
 		if ctx.Err() != nil {
-			return "", nil
+			return "", true, nil
 		}
-		return "用户未能完成选择：" + err.Error() + "。请基于已有信息继续回答。", nil
+		return "用户未能完成选择，请基于已有信息直接回答，不要再发起提问。", true, nil
 	}
-	return FormatChoiceAnswer(req, answer), nil
+	return FormatChoiceAnswer(req, answer), answer.Action == "cancel", nil
 }

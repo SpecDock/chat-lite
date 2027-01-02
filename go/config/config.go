@@ -101,8 +101,9 @@ type Vendor struct {
 }
 
 type Agent struct {
-	MaxToolCalls   int `yaml:"max_tool_calls"`
-	RecursionLimit int `yaml:"recursion_limit"`
+	RecursionLimit       int `yaml:"recursion_limit"`
+	MaxInteractionRounds int `yaml:"max_interaction_rounds"`
+	SoftLandingSteps     int `yaml:"soft_landing_steps"`
 }
 
 type MinIO struct {
@@ -129,6 +130,11 @@ func Current() File { return current }
 func Load() (File, error) {
 	loadEnvFile("../.env")
 	loadEnvFile(".env")
+	setDefaultEnv(map[string]string{
+		"AGENT_RECURSION_LIMIT":        "50",
+		"AGENT_MAX_INTERACTION_ROUNDS": "6",
+		"AGENT_SOFT_LANDING_STEPS":     "2",
+	})
 	body, err := os.ReadFile("config/config.yaml")
 	if err != nil {
 		return File{}, err
@@ -153,8 +159,25 @@ func Load() (File, error) {
 	if loaded.LLM.MaxAttempts > 3 {
 		loaded.LLM.MaxAttempts = 3
 	}
+	if loaded.Agent.RecursionLimit < 1 {
+		loaded.Agent.RecursionLimit = 50
+	}
+	if loaded.Agent.MaxInteractionRounds < 1 {
+		loaded.Agent.MaxInteractionRounds = 6
+	}
+	if loaded.Agent.SoftLandingSteps < 1 {
+		loaded.Agent.SoftLandingSteps = 2
+	}
 	current = loaded
 	return loaded, nil
+}
+
+func setDefaultEnv(defaults map[string]string) {
+	for key, value := range defaults {
+		if os.Getenv(key) == "" {
+			_ = os.Setenv(key, value)
+		}
+	}
 }
 
 func loadEnvFile(path string) {

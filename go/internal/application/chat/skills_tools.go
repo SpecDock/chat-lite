@@ -21,14 +21,6 @@ func knownToolName(name string) bool {
 	return false
 }
 
-func loopExemptTool(name string) bool {
-	switch name {
-	case "web_search", "view_image", "bash", "show_execution", "download_file", "write_file", "edit_file", "read_file", "todo_write", "fetch":
-		return true
-	}
-	return false
-}
-
 func executeSkillTool(ctx context.Context, pool *pgxpool.Pool, in Input, name string, args map[string]any) (string, map[string]any, []Event) {
 	switch name {
 	case "load_skill":
