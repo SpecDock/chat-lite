@@ -1,15 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, CornerDownLeft, PenLine, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Pencil, X } from 'lucide-react';
 import type { ChoiceAnswerItemDTO, ChoiceRequestDTO } from '../../shared/types';
 import './choice-prompt.css';
-
-type DraftAnswer = { selected: string[]; other: string; otherOpen: boolean };
-
-function initialDrafts(request: ChoiceRequestDTO): Record<string, DraftAnswer> {
-  const next: Record<string, DraftAnswer> = {};
-  for (const question of request.questions) next[question.id] = { selected: [], other: '', otherOpen: false };
-  return next;
-}
 
 export default function ChoicePrompt({ request, busy, error, onSubmit, onCancel }: {
   request: ChoiceRequestDTO;
@@ -18,139 +10,156 @@ export default function ChoicePrompt({ request, busy, error, onSubmit, onCancel 
   onSubmit: (answers: ChoiceAnswerItemDTO[]) => void;
   onCancel: () => void;
 }) {
-  const [drafts, setDrafts] = useState<Record<string, DraftAnswer>>(() => initialDrafts(request));
-  const [validationError, setValidationError] = useState('');
-  const otherRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
+  const [index, setIndex] = useState(0);
+  const [answers, setAnswers] = useState<Record<string, ChoiceAnswerItemDTO>>({});
+  const [otherText, setOtherText] = useState('');
+  const [localError, setLocalError] = useState('');
+  const otherRef = useRef<HTMLInputElement | null>(null);
+
+  const questions = request.questions || [];
+  const question = questions[index];
 
   useEffect(() => {
-    setDrafts(initialDrafts(request));
-    setValidationError('');
+    setIndex(0);
+    setAnswers({});
+    setOtherText('');
+    setLocalError('');
   }, [request]);
 
-  const toggleOption = (questionId: string, label: string, multiSelect: boolean) => {
-    setValidationError('');
-    setDrafts(current => {
-      const draft = current[questionId] || { selected: [], other: '', otherOpen: false };
-      const selected = multiSelect
-        ? draft.selected.includes(label) ? draft.selected.filter(item => item !== label) : [...draft.selected, label]
-        : draft.selected.includes(label) ? [] : [label];
-      return { ...current, [questionId]: { selected, other: '', otherOpen: false } };
-    });
+  const moveTo = (next: number) => {
+    if (next < 0 || next >= questions.length) return;
+    setLocalError('');
+    setIndex(next);
+    setOtherText(answers[questions[next].id]?.other || '');
   };
 
-  const openOther = (questionId: string) => {
-    setValidationError('');
-    setDrafts(current => ({ ...current, [questionId]: { selected: [], other: current[questionId]?.other || '', otherOpen: true } }));
-    window.setTimeout(() => otherRefs.current[questionId]?.focus(), 0);
-  };
-
-  const setOther = (questionId: string, other: string) => {
-    setValidationError('');
-    setDrafts(current => ({ ...current, [questionId]: { selected: [], other, otherOpen: true } }));
-  };
-
-  const submit = () => {
-    const answers: ChoiceAnswerItemDTO[] = [];
-    for (const question of request.questions) {
-      const draft = drafts[question.id] || { selected: [], other: '', otherOpen: false };
-      const other = draft.other.trim();
-      if (!other && draft.selected.length === 0) {
-        setValidationError(`请完成第 ${request.questions.indexOf(question) + 1} 题后再发送`);
-        return;
-      }
-      answers.push({
-        questionId: question.id,
-        ...(other ? { other } : { selected: draft.selected }),
-      });
+  const finish = (nextAnswers: Record<string, ChoiceAnswerItemDTO>) => {
+    const missing = questions.findIndex(item => !nextAnswers[item.id]);
+    if (missing >= 0) {
+      setIndex(missing);
+      setOtherText(nextAnswers[questions[missing].id]?.other || '');
+      setLocalError(`还有第 ${missing + 1} 题未完成，可用上下箭头切换`);
+      return;
     }
-    setValidationError('');
-    onSubmit(answers);
+    setLocalError('');
+    onSubmit(questions.map(item => nextAnswers[item.id]));
   };
+
+  const advance = (nextAnswers: Record<string, ChoiceAnswerItemDTO>) => {
+    if (index + 1 < questions.length) {
+      setIndex(index + 1);
+      setOtherText(nextAnswers[questions[index + 1].id]?.other || '');
+      setLocalError('');
+    } else {
+      finish(nextAnswers);
+    }
+  };
+
+  const pick = (label: string) => {
+    if (busy || !question) return;
+    const current = answers[question.id];
+    if (question.multiSelect) {
+      const selected = current?.selected || [];
+      const nextSelected = selected.includes(label) ? selected.filter(item => item !== label) : [...selected, label];
+      setAnswers({ ...answers, [question.id]: { questionId: question.id, selected: nextSelected } });
+      return;
+    }
+    const nextAnswers = { ...answers, [question.id]: { questionId: question.id, selected: [label] } };
+    setAnswers(nextAnswers);
+    advance(nextAnswers);
+  };
+
+  const commitOther = () => {
+    if (busy || !question) return;
+    const text = otherText.trim();
+    if (!text) return;
+    const nextAnswers = { ...answers, [question.id]: { questionId: question.id, other: text } };
+    setAnswers(nextAnswers);
+    otherRef.current?.blur();
+    advance(nextAnswers);
+  };
+
+  const skipCurrent = () => {
+    if (busy || !question) return;
+    const nextAnswers = { ...answers, [question.id]: { questionId: question.id, other: '用户跳过本题' } };
+    setAnswers(nextAnswers);
+    advance(nextAnswers);
+  };
+
+  if (!question) return null;
+  const current = answers[question.id];
+  const selected = current?.selected || [];
+  const otherSelected = Boolean(current?.other);
 
   return (
     <section className="choice-prompt" aria-label="选择回答">
       <div className="choice-prompt__head">
-        <span className="choice-prompt__badge">需要你确认</span>
-        <span className="choice-prompt__hint">选择后助手会继续，也可以填写「其他」</span>
-        <button type="button" className="choice-prompt__skip" onClick={onCancel} disabled={busy} title="跳过提问并让助手继续">
-          <X size={15} aria-hidden="true" /> 跳过
-        </button>
+        <div className="choice-prompt__question">{question.question}</div>
+        <div className="choice-prompt__nav">
+          <button type="button" className="choice-prompt__nav-btn" disabled={busy || index === 0} onClick={() => moveTo(index - 1)} aria-label="上一题" title="上一题">
+            <ChevronUp size={15} aria-hidden="true" />
+          </button>
+          <span className="choice-prompt__progress">{index + 1}/{questions.length}</span>
+          <button type="button" className="choice-prompt__nav-btn" disabled={busy || index >= questions.length - 1} onClick={() => moveTo(index + 1)} aria-label="下一题" title="下一题">
+            <ChevronDown size={15} aria-hidden="true" />
+          </button>
+          <button type="button" className="choice-prompt__close" disabled={busy} onClick={onCancel} aria-label="关闭提问" title="跳过全部提问">
+            <X size={16} aria-hidden="true" />
+          </button>
+        </div>
       </div>
-      <div className="choice-prompt__questions">
-        {request.questions.map((question, index) => {
-          const draft = drafts[question.id] || { selected: [], other: '', otherOpen: false };
-          const otherActive = draft.otherOpen || draft.other.trim().length > 0;
+
+      <div className="choice-prompt__options" role={question.multiSelect ? 'group' : 'radiogroup'} aria-label={question.question}>
+        {question.options.map((option, optionIndex) => {
+          const isSelected = !otherSelected && selected.includes(option.label);
           return (
-            <div className="choice-prompt__question" key={question.id}>
-              <div className="choice-prompt__title">
-                <span className="choice-prompt__index">{index + 1}</span>
-                {question.header && <span className="choice-prompt__header">{question.header}</span>}
-                <span className="choice-prompt__text">{question.question}</span>
-                {question.multiSelect && <span className="choice-prompt__multi">可多选</span>}
-              </div>
-              <div className="choice-prompt__options" role={question.multiSelect ? 'group' : 'radiogroup'} aria-label={question.question}>
-                {question.options.map(option => {
-                  const selected = !otherActive && draft.selected.includes(option.label);
-                  return (
-                    <button
-                      key={option.label}
-                      type="button"
-                      className={`choice-prompt__option${selected ? ' is-selected' : ''}`}
-                      role={question.multiSelect ? 'checkbox' : 'radio'}
-                      aria-checked={selected}
-                      disabled={busy}
-                      onClick={() => toggleOption(question.id, option.label, question.multiSelect)}
-                    >
-                      <span className="choice-prompt__marker" aria-hidden="true">{selected && <Check size={13} />}</span>
-                      <span className="choice-prompt__option-body">
-                        <span className="choice-prompt__option-label">{option.label}</span>
-                        {option.description && <span className="choice-prompt__option-desc">{option.description}</span>}
-                      </span>
-                    </button>
-                  );
-                })}
-                <button
-                  type="button"
-                  className={`choice-prompt__option choice-prompt__option--other${otherActive ? ' is-selected' : ''}`}
-                  aria-pressed={otherActive}
-                  disabled={busy}
-                  onClick={() => openOther(question.id)}
-                >
-                  <span className="choice-prompt__marker" aria-hidden="true"><PenLine size={13} /></span>
-                  <span className="choice-prompt__option-body">
-                    <span className="choice-prompt__option-label">其他（自己填写）</span>
-                  </span>
-                </button>
-              </div>
-              {otherActive && (
-                <textarea
-                  ref={node => { otherRefs.current[question.id] = node; }}
-                  className="choice-prompt__other-input"
-                  rows={2}
-                  maxLength={2000}
-                  value={draft.other}
-                  disabled={busy}
-                  placeholder="输入你的想法，将替代上面的选项直接发给助手"
-                  onChange={event => setOther(question.id, event.target.value)}
-                  onKeyDown={event => {
-                    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-                      event.preventDefault();
-                      submit();
-                    }
-                  }}
-                />
-              )}
-            </div>
+            <button
+              key={option.label}
+              type="button"
+              className={`choice-prompt__option${isSelected ? ' is-selected' : ''}`}
+              role={question.multiSelect ? 'checkbox' : 'radio'}
+              aria-checked={isSelected}
+              disabled={busy}
+              onClick={() => pick(option.label)}
+            >
+              <span className="choice-prompt__letter" aria-hidden="true">{String.fromCharCode(65 + optionIndex)}</span>
+              <span className="choice-prompt__option-body">
+                <span className="choice-prompt__option-label">{option.label}</span>
+                {option.description && <span className="choice-prompt__option-desc">{option.description}</span>}
+              </span>
+            </button>
           );
         })}
+
+        <div className="choice-prompt__other-row">
+          <Pencil size={15} className="choice-prompt__pencil" aria-hidden="true" />
+          <input
+            ref={otherRef}
+            type="text"
+            className="choice-prompt__other-input"
+            maxLength={2000}
+            value={otherText}
+            disabled={busy}
+            placeholder={question.multiSelect ? '可多选，或用「其他」自己填写，回车继续' : '在这里输入...'}
+            aria-label="其他：自己填写"
+            onChange={event => {
+              setOtherText(event.target.value);
+              setLocalError('');
+            }}
+            onKeyDown={event => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                commitOther();
+              }
+            }}
+          />
+          <button type="button" className="choice-prompt__skip" disabled={busy} onClick={skipCurrent} title="跳过本题">
+            跳过
+          </button>
+        </div>
       </div>
-      {(validationError || error) && <div className="choice-prompt__error" role="alert">{validationError || error}</div>}
-      <div className="choice-prompt__actions">
-        <span className="choice-prompt__shortcut">Ctrl / ⌘ + Enter 发送</span>
-        <button type="button" className="choice-prompt__submit" onClick={submit} disabled={busy}>
-          {busy ? '提交中...' : '发送选择'} <CornerDownLeft size={15} aria-hidden="true" />
-        </button>
-      </div>
+
+      {(localError || error) && <div className="choice-prompt__error" role="alert">{localError || error}</div>}
     </section>
   );
 }
