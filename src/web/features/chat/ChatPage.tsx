@@ -1,5 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import type { AttachmentDTO, ChoiceAnswerItemDTO, ChoiceRequestDTO, ConversationDTO, MessageDTO, MessageSkillRef, SearchMessageResultDTO, UserDTO, WorkspaceFilesDTO } from '../../shared/types';
+import type { ViewerFile } from '../viewer/viewerFile';
 import { api, reasoningEffort, streamChat, type ChatStreamData } from '../../shared/api/client';
 import ConversationList from './ConversationList';
 import ConversationSearch from './ConversationSearch';
@@ -39,6 +41,7 @@ const ImageStudioPage = lazy(() => import('../studio/ImageStudioPage'));
 const ImageLightbox = lazy(() => import('../messages/ImageLightbox'));
 const ShareConversationDialog = lazy(() => import('./ShareConversationDialog'));
 const WorkspaceDialog = lazy(() => import('./WorkspaceDialog'));
+const ViewerPanel = lazy(() => import('../viewer/ViewerPanel'));
 
 const EMPTY_CONVERSATION_KEY = '__none__';
 const TEMPORARY_CONVERSATION_PREFIX = '__temporary__:';
@@ -570,9 +573,11 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
   const [deleteConversationTarget, setDeleteConversationTarget] = useState<ConversationDialogTarget>();
   const [drawer, setDrawer] = useState(false);
   const [drawerBackdropVisible, setDrawerBackdropVisible] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => safeGetItem('chat-lite:sidebar-collapsed') === '1');
   const [searchOpen, setSearchOpen] = useState(false);
   const [jumpTarget, setJumpTarget] = useState<JumpTarget>();
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
+  const [viewerFile, setViewerFile] = useState<ViewerFile>();
   const [workspaces, setWorkspaces] = useState<Record<string, WorkspaceState>>({});
   const [imagePreview, setImagePreview] = useState<{ src: string; alt: string }>();
   const [studioOpen, setStudioOpen] = useState(() => safeGetItem(studioStorageKey) === '1');
@@ -1166,6 +1171,13 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
     setWorkspaceOpen(true);
   }
 
+  function openViewerFile(file: ViewerFile) {
+    setWorkspaceOpen(false);
+    setViewerFile(file);
+    // 窄桌面下先收起左侧栏，避免三段并排把聊天区压得过窄。
+    if (typeof window !== 'undefined' && window.innerWidth >= 800 && window.innerWidth < 1240) setSidebarCollapsed(true);
+  }
+
   useEffect(() => {
     if (workspaceOpen && currentConversationId) void loadWorkspace(currentConversationId);
   }, [workspaceOpen, currentConversationId, loadWorkspace]);
@@ -1589,6 +1601,12 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
     if (studioOpen) safeSetItem(studioStorageKey, '1');
     else safeRemoveItem(studioStorageKey);
   }, [studioOpen, studioStorageKey]);
+
+  function toggleSidebar() {
+    const next = !sidebarCollapsed;
+    setSidebarCollapsed(next);
+    safeSetItem('chat-lite:sidebar-collapsed', next ? '1' : '0');
+  }
 
   useEffect(() => {
     const markSeen = () => {
@@ -2266,12 +2284,14 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
   function openStudio() {
     setStudioOpen(true);
     setWorkspaceOpen(false);
+    setViewerFile(undefined);
     setDrawerOpen(false);
   }
 
   function selectConversation(id: string) {
     if (currentRef.current === id) void refreshContextUsage(id);
     setStudioOpen(false);
+    setViewerFile(undefined);
     pendingJumpRef.current = null;
     searchSelectionRef.current += 1;
     setEditingMessageId(undefined);
@@ -2377,11 +2397,21 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
     >
       <header className="topbar">
         <button className="icon-button menu-button" aria-label={drawer ? '关闭会话' : '打开会话'} aria-expanded={drawer} onClick={() => setDrawerOpen(!drawer)}>☰</button>
+        <button
+          type="button"
+          className="icon-button sidebar-toggle"
+          aria-label={sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'}
+          aria-expanded={!sidebarCollapsed}
+          title={sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'}
+          onClick={toggleSidebar}
+        >
+          {sidebarCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+        </button>
         <strong className="brand">chat-lite</strong>
         <span className="user-email">{profile.email}</span>
-        <ProfileMenu user={profile} onUserChange={setProfile} onLogout={() => { abortAllTasks(); onLogout(); }} />
+        <ProfileMenu user={profile} onUserChange={setProfile} onLogout={() => { abortAllTasks(); onLogout(); }} onOpenFile={openViewerFile} />
       </header>
-      <div className="layout">
+      <div className={`layout${sidebarCollapsed ? ' sidebar-collapsed' : ''}`}>
         <button ref={drawerBackdropRef} className={drawerBackdropVisible ? 'drawer-backdrop is-open' : 'drawer-backdrop'} aria-label="关闭会话" onClick={() => setDrawerOpen(false)} />
         <div ref={drawerRef} className={drawer ? 'drawer open' : 'drawer'}>
           <ConversationList
@@ -2496,11 +2526,12 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
           error={workspace?.error}
           onClose={() => setWorkspaceOpen(false)}
           onRefresh={() => { if (currentConversationId) void loadWorkspace(currentConversationId); }}
-          onPreview={file => setImagePreview({ src: file.previewUrl || file.url, alt: file.name })}
+          onOpenFile={openViewerFile}
         /></Suspense>}
         {imagePreview && <Suspense fallback={null}><ImageLightbox src={imagePreview.src} alt={imagePreview.alt} onClose={() => setImagePreview(undefined)} /></Suspense>}
           </>}
         </main>
+        {viewerFile && <Suspense fallback={null}><ViewerPanel file={viewerFile} onClose={() => setViewerFile(undefined)} /></Suspense>}
       </div>
       <ConversationSearch
         open={searchOpen}

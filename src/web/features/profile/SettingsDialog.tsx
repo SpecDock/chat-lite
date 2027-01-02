@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Activity, Cloud, LogOut, Palette, Puzzle, SlidersHorizontal, UserRound, X } from 'lucide-react';
 import { api } from '../../shared/api/client';
 import type { PersonalizationDTO, UserDTO } from '../../shared/types';
+import type { ViewerFile } from '../viewer/viewerFile';
 import './profile-surfaces.css';
 
 // 设置各标签页按需加载，避免技能/主题/监控面板随首屏下发。
@@ -25,13 +26,14 @@ const REPLY_STYLES = [
   { value: '轻松幽默，活泼自然', label: '轻松幽默' },
 ];
 
-export default function SettingsDialog({ user, onUserChange, onLogout, onClose, returnFocus, initialTab }: {
+export default function SettingsDialog({ user, onUserChange, onLogout, onClose, returnFocus, initialTab, onOpenFile }: {
   user: UserDTO;
   onUserChange: (user: UserDTO) => void;
   onLogout?: () => void | Promise<void>;
   onClose: () => void;
   returnFocus?: HTMLElement | null;
   initialTab?: Tab;
+  onOpenFile?: (file: ViewerFile) => void;
 }) {
   const [tab, setTab] = useState<Tab>(initialTab || 'personal');
   const [prefs, setPrefs] = useState<PersonalizationDTO>(EMPTY_PREFS);
@@ -279,7 +281,7 @@ export default function SettingsDialog({ user, onUserChange, onLogout, onClose, 
                   <button type="submit" disabled={passwordBusy || passwordCodeSending || passwordMismatch}>{passwordBusy ? '修改中' : '提交'}</button>
                 </form>
               </section>
-            </div> : tab === 'files' ? <Suspense fallback={tabFallback}><CloudFilesDialog /></Suspense> : tab === 'skills' ? <Suspense fallback={tabFallback}><SkillsPanel isAdmin={Boolean(user.is_admin)} /></Suspense> : tab === 'themes' ? <Suspense fallback={tabFallback}><ThemesPanel isAdmin={Boolean(user.is_admin)} /></Suspense> : tab === 'monitor' ? <Suspense fallback={tabFallback}><AdminMonitorPanel currentEmail={user.email} /></Suspense> : <div className="logout-confirm">
+            </div> : tab === 'files' ? <Suspense fallback={tabFallback}><CloudFilesDialog onOpenFile={onOpenFile ? file => { onOpenFile(file); onClose(); } : undefined} /></Suspense> : tab === 'skills' ? <Suspense fallback={tabFallback}><SkillsPanel isAdmin={Boolean(user.is_admin)} /></Suspense> : tab === 'themes' ? <Suspense fallback={tabFallback}><ThemesPanel isAdmin={Boolean(user.is_admin)} /></Suspense> : tab === 'monitor' ? <Suspense fallback={tabFallback}><AdminMonitorPanel currentEmail={user.email} /></Suspense> : <div className="logout-confirm">
               <p>确定退出当前账号吗？你的会话工作区和文件会保留。</p>
               {logoutMsg && <div className="error" role="alert">{logoutMsg}</div>}
               <div className="logout-confirm__actions"><button type="button" className="secondary" onClick={() => setTab('personal')} disabled={logoutBusy}>取消</button><button type="button" className="danger-button" onClick={() => { void submitLogout(); }} disabled={logoutBusy}>{logoutBusy ? '退出中' : '确认退出'}</button></div>

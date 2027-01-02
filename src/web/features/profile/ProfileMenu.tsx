@@ -4,6 +4,7 @@ import { gsap } from 'gsap';
 import { useGSAP } from '@gsap/react';
 import { X } from 'lucide-react';
 import type { UserDTO } from '../../shared/types';
+import type { ViewerFile } from '../viewer/viewerFile';
 import UsageDialog, { type UsageKind } from './UsageDialog';
 import './profile-surfaces.css';
 
@@ -20,7 +21,7 @@ const dialogTitles: Record<Exclude<Dialog, null>, string> = {
   settings: '设置',
 };
 
-export default function ProfileMenu({ user, onUserChange, onLogout }: { user: UserDTO; onUserChange: (user: UserDTO) => void; onLogout?: () => void | Promise<void> }) {
+export default function ProfileMenu({ user, onUserChange, onLogout, onOpenFile }: { user: UserDTO; onUserChange: (user: UserDTO) => void; onLogout?: () => void | Promise<void>; onOpenFile?: (file: ViewerFile) => void }) {
   const [open, setOpen] = useState(false);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [settingsTab, setSettingsTab] = useState<'personal' | 'skills'>('personal');
@@ -148,6 +149,7 @@ export default function ProfileMenu({ user, onUserChange, onLogout }: { user: Us
       onClose={closeDialog}
       returnFocus={dialogReturnFocusRef.current}
       initialTab={settingsTab}
+      onOpenFile={onOpenFile}
     /></Suspense> : dialog && createPortal(<div className="modal-backdrop profile-backdrop" onPointerDown={event => { if (event.target === event.currentTarget) closeDialog(); }}>
       <section
         className="profile-modal usage-dialog"

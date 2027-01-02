@@ -4,6 +4,7 @@ import { api } from '../../shared/api/client';
 import DownloadLink from '../../shared/DownloadLink';
 import { FileTypeIcon } from '../messages/fileTypeIcon';
 import ImageLightbox from '../messages/ImageLightbox';
+import { viewerFileFromCloud, type ViewerFile } from '../viewer/viewerFile';
 
 type CloudFile = { id: string; name: string; mimeType: string; size: number; createdAt: string; kind: string; url: string; downloadUrl: string; preview: boolean };
 
@@ -22,7 +23,7 @@ function formatBytes(value: number) {
   return `${(value / 1024 / 1024 / 1024).toFixed(2)} GB`;
 }
 
-export default function CloudFilesDialog() {
+export default function CloudFilesDialog({ onOpenFile }: { onOpenFile?: (file: ViewerFile) => void }) {
   const [used, setUsed] = useState(0);
   const [limit, setLimit] = useState(2 * 1024 * 1024 * 1024);
   const [files, setFiles] = useState<CloudFile[]>([]);
@@ -51,7 +52,10 @@ export default function CloudFilesDialog() {
     {error && <div className="error">{error}</div>}
     <div className="cloud-files__list">
       {files.length === 0 && !error ? <p className="cloud-files__empty">还没有文件</p> : files.map(file => <div className="cloud-files__row" key={`${file.kind}:${file.id}`}>
-        <button type="button" className="cloud-files__main" disabled={!file.preview} onClick={() => file.preview && setPreview({ src: file.url, alt: file.name })}>
+        <button type="button" className="cloud-files__main" title={`打开 ${file.name}`} onClick={() => {
+          if (onOpenFile) onOpenFile(viewerFileFromCloud(file));
+          else if (file.preview) setPreview({ src: file.url, alt: file.name });
+        }}>
           <FileTypeIcon name={file.preview ? file.name + '.png' : file.name} size={28} />
           <span><strong>{file.name}</strong><small>{formatBytes(file.size)}{formatCloudDate(file.createdAt) ? ` · ${formatCloudDate(file.createdAt)}` : ''}</small></span>
         </button>
