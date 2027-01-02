@@ -372,6 +372,10 @@ func (a *App) chat(w http.ResponseWriter, r *http.Request) {
 				captured = mergeUsage(captured, event.Usage)
 			case "context_usage":
 				writeLive("context_usage", event.ContextUsage)
+			case "artifact":
+				if event.Artifact != nil {
+					writeLive("artifact", event.Artifact)
+				}
 			}
 		})
 	}

@@ -1,7 +1,7 @@
 import { lazy, startTransition, Suspense, useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
-import type { AttachmentDTO, ChoiceAnswerItemDTO, ChoiceRequestDTO, ConversationDTO, MessageDTO, MessageSkillRef, SearchMessageResultDTO, UserDTO, WorkspaceFilesDTO } from '../../shared/types';
-import type { ViewerFile } from '../viewer/viewerFile';
+import type { ArtifactDTO, AttachmentDTO, ChoiceAnswerItemDTO, ChoiceRequestDTO, ConversationDTO, MessageDTO, MessageSkillRef, SearchMessageResultDTO, UserDTO, WorkspaceFilesDTO } from '../../shared/types';
+import { viewerFileFromArtifact, viewerFileFromImage, type ViewerFile } from '../viewer/viewerFile';
 import { api, reasoningEffort, streamChat, type ChatStreamData } from '../../shared/api/client';
 import ConversationList from './ConversationList';
 import ConversationSearch from './ConversationSearch';
@@ -38,7 +38,6 @@ import './chat-interactions.css';
 
 // 按需加载重组件：工作室、大图预览、分享弹窗、工作区弹窗、搜索面板。
 const ImageStudioPage = lazy(() => import('../studio/ImageStudioPage'));
-const ImageLightbox = lazy(() => import('../messages/ImageLightbox'));
 const ShareConversationDialog = lazy(() => import('./ShareConversationDialog'));
 const WorkspaceDialog = lazy(() => import('./WorkspaceDialog'));
 const ViewerPanel = lazy(() => import('../viewer/ViewerPanel'));
@@ -596,7 +595,6 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [viewerFile, setViewerFile] = useState<ViewerFile>();
   const [workspaces, setWorkspaces] = useState<Record<string, WorkspaceState>>({});
-  const [imagePreview, setImagePreview] = useState<{ src: string; alt: string }>();
   const [studioOpen, setStudioOpen] = useState(() => safeGetItem(studioStorageKey) === '1');
   const [studioUnread, setStudioUnread] = useState(false);
   const [scrollIntent, setScrollIntent] = useState<ScrollIntent>(initialScroll);
@@ -1895,6 +1893,11 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
         }
         return;
       }
+      if (event === 'artifact') {
+        const artifact = data as unknown as ArtifactDTO;
+        if (artifact?.url && currentRef.current === targetKey) openViewerFile(viewerFileFromArtifact(artifact));
+        return;
+      }
       if (isTerminal) {
         setChoiceRequests(current => {
           if (!current[targetKey]) return current;
@@ -2442,7 +2445,7 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
   const stableCancel = useEvent(cancelCurrentRequest);
   const stableUploadImage = useEvent(uploadImage);
   const stableOpenWorkspace = useEvent(openWorkspace);
-  const stableImageClick = useEvent((src: string, alt: string) => setImagePreview({ src, alt }));
+  const stableImageClick = useEvent((src: string, alt: string) => openViewerFile(viewerFileFromImage(src, alt)));
   const stableRemoveImage = useEvent((id: string) => setPendingByConversation(cache => ({
     ...cache,
     [currentKey]: (cache[currentKey] || []).filter(attachment => attachment.id !== id)
@@ -2483,7 +2486,7 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
         </button>
         <strong className="brand">chat-lite</strong>
         <span className="user-email">{profile.email}</span>
-        <ProfileMenu user={profile} onUserChange={setProfile} onLogout={stableLogout} onOpenFile={stableOpenViewerFile} />
+        <ProfileMenu user={profile} onUserChange={setProfile} onLogout={stableLogout} />
       </header>
       <div className={`layout${sidebarCollapsed ? ' sidebar-collapsed' : ''}`}>
         <button ref={drawerBackdropRef} className={drawerBackdropVisible ? 'drawer-backdrop is-open' : 'drawer-backdrop'} aria-label="关闭会话" onClick={() => setDrawerOpen(false)} />
@@ -2575,7 +2578,6 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
           onRefresh={() => { if (currentConversationId) void loadWorkspace(currentConversationId); }}
           onOpenFile={stableOpenViewerFile}
         /></Suspense>}
-        {imagePreview && <Suspense fallback={null}><ImageLightbox src={imagePreview.src} alt={imagePreview.alt} onClose={() => setImagePreview(undefined)} /></Suspense>}
           </>}
         </main>
         {viewerFile && <Suspense fallback={null}><ViewerPanel file={viewerFile} onClose={stableCloseViewer} /></Suspense>}

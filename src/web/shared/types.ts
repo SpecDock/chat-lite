@@ -234,6 +234,14 @@ export interface ChoiceQuestionDTO {
   options: ChoiceOptionDTO[];
 }
 
+export interface ArtifactDTO {
+  name: string;
+  url: string;
+  downloadUrl: string;
+  size?: number;
+  mimeType?: string;
+}
+
 export interface ChoiceRequestDTO {
   id: string;
   questions: ChoiceQuestionDTO[];

@@ -88,22 +88,29 @@ export default function ImageLightbox({ src, alt = '图片预览', onClose, onPr
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        // 灯箱位于弹窗之上时，Esc 只关闭灯箱，不连带关闭下层弹窗。
+        event.stopPropagation();
+        onClose();
+      }
       if (event.key === 'ArrowLeft' && navRef.current.onPrev) {
         event.preventDefault();
+        event.stopPropagation();
         navRef.current.onPrev();
         return;
       }
       if (event.key === 'ArrowRight' && navRef.current.onNext) {
         event.preventDefault();
+        event.stopPropagation();
         navRef.current.onNext();
       }
     };
-    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('keydown', onKeyDown, true);
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
-      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('keydown', onKeyDown, true);
       document.body.style.overflow = previousOverflow;
     };
   }, [onClose]);

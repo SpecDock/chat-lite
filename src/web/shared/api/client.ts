@@ -1,4 +1,4 @@
-import type { AttachmentDTO, ChoiceAnswerItemDTO, ChoiceRequestDTO, ContextUsage, ConversationDTO, ConversationShareDTO, ExecutionCardDTO, MessageDTO, MonitorPayload, PersonalizationDTO, SearchMessagesResponseDTO, SharedConversationDTO, SkillDTO, SkillPayload, ThemeDTO, ThemePayload, ThemeVersionDTO, UsageDTO, UserDTO, WorkspaceFilesDTO } from '../types';
+import type { ArtifactDTO, AttachmentDTO, ChoiceAnswerItemDTO, ChoiceRequestDTO, ContextUsage, ConversationDTO, ConversationShareDTO, ExecutionCardDTO, MessageDTO, MonitorPayload, PersonalizationDTO, SearchMessagesResponseDTO, SharedConversationDTO, SkillDTO, SkillPayload, ThemeDTO, ThemePayload, ThemeVersionDTO, UsageDTO, UserDTO, WorkspaceFilesDTO } from '../types';
 
 async function parse<T>(res: Response): Promise<T> {
   const data = await res.json().catch(() => ({}));
@@ -138,6 +138,7 @@ export type ChatStreamData = Partial<ExecutionCardDTO> & {
 
 type ChatStreamEvent = [event: 'context_usage', data: ContextUsage]
   | [event: 'choice_request', data: ChoiceRequestDTO]
+  | [event: 'artifact', data: ArtifactDTO]
   | [event: 'meta' | 'think' | 'delta' | 'execution' | 'done' | 'cancelled' | 'error', data: ChatStreamData];
 
 export function reasoningEffort() {
@@ -170,6 +171,7 @@ export async function streamChat(conversationId: string | undefined, message: st
           onEvent(event, data);
           break;
         case 'choice_request':
+        case 'artifact':
         case 'meta':
         case 'think':
         case 'delta':

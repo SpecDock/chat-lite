@@ -613,7 +613,7 @@ func (a *App) workspaceFile(w http.ResponseWriter, r *http.Request) {
 	}
 	disposition := "inline"
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	if authsec.IsTextUploadName(fileName) || r.URL.Query().Get("download") == "1" {
+	if authsec.IsTextUploadName(fileName) || isActiveContentName(fileName) || r.URL.Query().Get("download") == "1" {
 		disposition = "attachment; filename*=UTF-8''" + urlQuery(fileName)
 	}
 	w.Header().Set("Content-Disposition", disposition)
@@ -622,6 +622,16 @@ func (a *App) workspaceFile(w http.ResponseWriter, r *http.Request) {
 	_ = size
 	_ = disposition
 	_ = fileName
+}
+
+// isActiveContentName 标记浏览器会直接执行脚本的主动内容类型，
+// 统一按附件下载返回，避免同源直接打开产物或上传的危险文件。
+func isActiveContentName(name string) bool {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".html", ".htm", ".xhtml", ".shtml", ".mhtml", ".svg":
+		return true
+	}
+	return false
 }
 
 func (a *App) usage(w http.ResponseWriter, r *http.Request) {

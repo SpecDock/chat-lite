@@ -376,6 +376,65 @@
   }
 }
 
+/* 全屏灯箱模式：用于云文件等独立入口，居中放大展示，移动端铺满。 */
+.viewer-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--overlay);
+  backdrop-filter: blur(14px);
+  animation: viewer-overlay-in 160ms ease-out;
+}
+
+.viewer-panel--fullscreen {
+  width: min(1120px, 96vw);
+  max-width: none;
+  min-width: 0;
+  height: min(860px, calc(100dvh - 48px));
+  overflow: hidden;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-xl);
+  box-shadow: 0 24px 60px color-mix(in srgb, var(--t-ink) 24%, transparent);
+  animation: viewer-fullscreen-in 180ms ease-out;
+}
+
+@keyframes viewer-overlay-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes viewer-fullscreen-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (max-width: 799px) {
+  .viewer-overlay {
+    padding: 0;
+    background: var(--surface-raised);
+    backdrop-filter: none;
+  }
+
+  .viewer-panel--fullscreen {
+    width: 100% !important;
+    max-width: none;
+    height: 100dvh;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .viewer-overlay,
+  .viewer-panel--fullscreen {
+    animation: none;
+  }
+}
+
 @keyframes viewer-panel-mobile-in {
   from { opacity: 0; transform: translateY(12px); }
   to { opacity: 1; transform: none; }

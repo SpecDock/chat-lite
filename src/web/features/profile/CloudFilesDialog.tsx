@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Download } from 'lucide-react';
 import { api } from '../../shared/api/client';
 import DownloadLink from '../../shared/DownloadLink';
 import { FileTypeIcon } from '../messages/fileTypeIcon';
 import ImageLightbox from '../messages/ImageLightbox';
-import { viewerFileFromCloud, type ViewerFile } from '../viewer/viewerFile';
+import ViewerPanel from '../viewer/ViewerPanel';
+import { viewerFileFromCloud, viewerKindFor, type ViewerFile } from '../viewer/viewerFile';
 
 type CloudFile = { id: string; name: string; mimeType: string; size: number; createdAt: string; kind: string; url: string; downloadUrl: string; preview: boolean };
 
@@ -23,12 +24,17 @@ function formatBytes(value: number) {
   return `${(value / 1024 / 1024 / 1024).toFixed(2)} GB`;
 }
 
-export default function CloudFilesDialog({ onOpenFile }: { onOpenFile?: (file: ViewerFile) => void }) {
+function fileKey(file: CloudFile) {
+  return `${file.kind}:${file.id}`;
+}
+
+export default function CloudFilesDialog() {
   const [used, setUsed] = useState(0);
   const [limit, setLimit] = useState(2 * 1024 * 1024 * 1024);
   const [files, setFiles] = useState<CloudFile[]>([]);
   const [error, setError] = useState('');
-  const [preview, setPreview] = useState<{ src: string; alt: string } | null>(null);
+  const [imageIndex, setImageIndex] = useState<number | null>(null);
+  const [previewFile, setPreviewFile] = useState<ViewerFile | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -43,7 +49,20 @@ export default function CloudFilesDialog({ onOpenFile }: { onOpenFile?: (file: V
     return () => { alive = false; };
   }, []);
 
+  const imageFiles = useMemo(() => files.filter(file => viewerKindFor(file.name, file.mimeType) === 'image'), [files]);
+
+  const openFile = (file: CloudFile) => {
+    const viewer = viewerFileFromCloud(file);
+    if (viewer.kind === 'image') {
+      const index = imageFiles.findIndex(item => fileKey(item) === fileKey(file));
+      setImageIndex(index >= 0 ? index : 0);
+      return;
+    }
+    setPreviewFile(viewer);
+  };
+
   const ratio = limit > 0 ? Math.min(100, used / limit * 100) : 0;
+  const activeImage = imageIndex !== null ? imageFiles[imageIndex] : undefined;
   return <div className="cloud-files">
     <div className="cloud-files__meter" aria-label={`已使用 ${formatBytes(used)}，共 ${formatBytes(limit)}`}>
       <div className="cloud-files__meter-bar"><span style={{ width: `${ratio}%` }} /></div>
@@ -51,17 +70,21 @@ export default function CloudFilesDialog({ onOpenFile }: { onOpenFile?: (file: V
     </div>
     {error && <div className="error">{error}</div>}
     <div className="cloud-files__list">
-      {files.length === 0 && !error ? <p className="cloud-files__empty">还没有文件</p> : files.map(file => <div className="cloud-files__row" key={`${file.kind}:${file.id}`}>
-        <button type="button" className="cloud-files__main" title={`打开 ${file.name}`} onClick={() => {
-          if (onOpenFile) onOpenFile(viewerFileFromCloud(file));
-          else if (file.preview) setPreview({ src: file.url, alt: file.name });
-        }}>
+      {files.length === 0 && !error ? <p className="cloud-files__empty">还没有文件</p> : files.map(file => <div className="cloud-files__row" key={fileKey(file)}>
+        <button type="button" className="cloud-files__main" title={`打开 ${file.name}`} onClick={() => openFile(file)}>
           <FileTypeIcon name={file.preview ? file.name + '.png' : file.name} size={28} />
           <span><strong>{file.name}</strong><small>{formatBytes(file.size)}{formatCloudDate(file.createdAt) ? ` · ${formatCloudDate(file.createdAt)}` : ''}</small></span>
         </button>
         <DownloadLink className="icon-button" href={file.downloadUrl} name={file.name} size={file.size} aria-label={`下载 ${file.name}`} title="下载"><Download size={16} /></DownloadLink>
       </div>)}
     </div>
-    {preview && <ImageLightbox src={preview.src} alt={preview.alt} onClose={() => setPreview(null)} />}
+    {activeImage && <ImageLightbox
+      src={activeImage.url}
+      alt={activeImage.name}
+      onClose={() => setImageIndex(null)}
+      onPrev={imageFiles.length > 1 ? () => setImageIndex(index => (index === null ? 0 : (index - 1 + imageFiles.length) % imageFiles.length)) : undefined}
+      onNext={imageFiles.length > 1 ? () => setImageIndex(index => (index === null ? 0 : (index + 1) % imageFiles.length)) : undefined}
+    />}
+    {previewFile && <ViewerPanel variant="fullscreen" file={previewFile} onClose={() => setPreviewFile(null)} />}
   </div>;
 }

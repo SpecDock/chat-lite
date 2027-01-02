@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import DOMPurify from 'dompurify';
 import MarkdownIt from 'markdown-it';
 import taskLists from 'markdown-it-task-lists';
@@ -261,7 +262,8 @@ function clampViewerWidth(value: number) {
   return Math.round(Math.min(Math.max(value, MIN_VIEWER_WIDTH), max));
 }
 
-function ViewerPanel({ file, onClose }: { file: ViewerFile; onClose: () => void }) {
+function ViewerPanel({ file, onClose, variant = 'sidebar' }: { file: ViewerFile; onClose: () => void; variant?: 'sidebar' | 'fullscreen' }) {
+  const fullscreen = variant === 'fullscreen';
   const [width, setWidth] = useState(() => clampViewerWidth(storedViewerWidth()));
   const [resizing, setResizing] = useState(false);
   const [mode, setMode] = useState<'preview' | 'source'>('preview');
@@ -282,11 +284,15 @@ function ViewerPanel({ file, onClose }: { file: ViewerFile; onClose: () => void 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       event.preventDefault();
+      if (fullscreen) {
+        // 全屏灯箱位于设置弹窗之上：Esc 只关闭灯箱，不连带关闭下层弹窗。
+        event.stopPropagation();
+      }
       onCloseRef.current();
     };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, []);
+    document.addEventListener('keydown', handleKeyDown, fullscreen);
+    return () => document.removeEventListener('keydown', handleKeyDown, fullscreen);
+  }, [fullscreen]);
 
   useEffect(() => {
     setMode('preview');
@@ -409,14 +415,15 @@ function ViewerPanel({ file, onClose }: { file: ViewerFile; onClose: () => void 
     body = <ViewerCode code={textState.text} language={file.language} />;
   }
 
-  return (
-    <aside
-      className={`viewer-panel${resizing ? ' is-resizing' : ''}`}
-      style={{ width }}
-      role="region"
+  const panel = (
+    <section
+      className={`viewer-panel${fullscreen ? ' viewer-panel--fullscreen' : ''}${resizing ? ' is-resizing' : ''}`}
+      style={fullscreen ? undefined : { width }}
+      role={fullscreen ? 'dialog' : 'region'}
+      aria-modal={fullscreen || undefined}
       aria-label={`文件查看器：${file.name}`}
     >
-      <div
+      {!fullscreen && <div
         className="viewer-resizer"
         role="separator"
         aria-orientation="vertical"
@@ -427,7 +434,7 @@ function ViewerPanel({ file, onClose }: { file: ViewerFile; onClose: () => void 
         onPointerUp={endResize}
         onPointerCancel={endResize}
         onKeyDown={resizeWithKeyboard}
-      />
+      />}
       <header className="viewer-header">
         <span className="viewer-header__icon" aria-hidden="true"><FileTypeIcon name={file.name} size={22} /></span>
         <span className="viewer-header__title">
@@ -444,7 +451,20 @@ function ViewerPanel({ file, onClose }: { file: ViewerFile; onClose: () => void 
         </div>
       </header>
       <div className={`viewer-body viewer-body--${bodyClass}`}>{body}</div>
-    </aside>
+    </section>
+  );
+
+  if (!fullscreen) return panel;
+
+  return createPortal(
+    <div
+      className="viewer-overlay"
+      role="presentation"
+      onPointerDown={event => { if (event.target === event.currentTarget) onCloseRef.current(); }}
+    >
+      {panel}
+    </div>,
+    document.body
   );
 }
 

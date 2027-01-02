@@ -155,3 +155,35 @@ export function viewerFileFromAttachment(file: ViewerAttachmentInput): ViewerFil
     language: viewerLanguageFor(file.name, kind),
   };
 }
+
+// 对话内联图片（Markdown 图片、上传预览等）可能没有文件名或扩展名，
+// 统一按图片处理，直接进入右侧查看箱。
+export function viewerFileFromImage(src: string, name?: string): ViewerFile {
+  const label = (name || '').trim() || '图片';
+  return {
+    key: `image:${src}`,
+    name: label,
+    mimeType: 'image/*',
+    url: src,
+    downloadUrl: `${src}${src.includes('?') ? '&' : '?'}download=1`,
+    source: 'attachment',
+    kind: 'image',
+    language: '',
+  };
+}
+
+// Agent 生成的 HTML 可交互产物，打开后按 HTML 预览展示。
+export function viewerFileFromArtifact(file: { name: string; url: string; downloadUrl: string; size?: number; mimeType?: string }): ViewerFile {
+  const kind = viewerKindFor(file.name, file.mimeType || 'text/html');
+  return {
+    key: `artifact:${file.url}`,
+    name: file.name,
+    mimeType: file.mimeType || 'text/html',
+    size: file.size,
+    url: file.url,
+    downloadUrl: file.downloadUrl,
+    source: 'workspace',
+    kind,
+    language: viewerLanguageFor(file.name, kind),
+  };
+}

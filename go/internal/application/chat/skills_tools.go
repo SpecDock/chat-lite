@@ -13,7 +13,7 @@ import (
 
 func knownToolName(name string) bool {
 	switch name {
-	case "ask_user_question", "web_search", "view_image", "bash", "show_execution", "download_file", "write_file", "edit_file", "read_file", "todo_write", "fetch",
+	case "ask_user_question", "web_search", "view_image", "bash", "render_artifact", "show_execution", "download_file", "write_file", "edit_file", "read_file", "todo_write", "fetch",
 		"load_skill", "skill_list", "skill_create", "skill_update", "skill_delete",
 		"theme_list", "theme_create", "theme_update", "theme_delete":
 		return true
