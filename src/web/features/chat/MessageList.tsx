@@ -7,6 +7,7 @@ import MarkdownMessage from '../messages/MarkdownMessage';
 import InlineMessageEditor from './InlineMessageEditor';
 import MessageActions from './MessageActions';
 import MessageAttachments from './MessageAttachments';
+import type { ViewerFile } from '../viewer/viewerFile';
 import { composeUserMessage, copyMessageWithAttachments, splitUserMessage, structuredMessageAttachments } from './messageContent';
 
 function visibleContent(message: MessageDTO): string {
@@ -107,9 +108,10 @@ type Props = {
   onConfirmEdit: (message: MessageDTO, text: string) => void;
   onDelete: (message: MessageDTO) => void;
   onImageClick?: (src: string, alt: string) => void;
+  onOpenFile?: (file: ViewerFile) => void;
 };
 
-export default function MessageList({ messages, conversationId, storageKey, scrollIntent, editingMessageId, actionsDisabled, editorDisabled, jumpMessageId, jumpReady = true, hasOlder = false, hasNewer = false, bottomNonce = 0, onLoadOlder, onLoadNewer, onJumpComplete, onEdit, onCancelEdit, onConfirmEdit, onDelete, onImageClick }: Props) {
+export default function MessageList({ messages, conversationId, storageKey, scrollIntent, editingMessageId, actionsDisabled, editorDisabled, jumpMessageId, jumpReady = true, hasOlder = false, hasNewer = false, bottomNonce = 0, onLoadOlder, onLoadNewer, onJumpComplete, onEdit, onCancelEdit, onConfirmEdit, onDelete, onImageClick, onOpenFile }: Props) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const lastAnimatedId = useRef<string>('');
   const restoredConversationRef = useRef<string>('');
@@ -414,10 +416,10 @@ export default function MessageList({ messages, conversationId, storageKey, scro
         return (
           <div className={`msg ${message.role} ${isEditing ? 'is-editing' : ''}`} data-message-id={message.id} key={message.id}>
             <div className="msg-row">
-              {isUser && !isEditing && <MessageAttachments attachments={attachments} placement="user" onImageClick={onImageClick} />}
+              {isUser && !isEditing && <MessageAttachments attachments={attachments} placement="user" onImageClick={onImageClick} onOpenFile={onOpenFile} />}
               {showBubble && <div className={`bubble${isEditing ? ' inline-edit-bubble' : attachments.length ? ' bubble-with-attachments' : ''}`}>
                 {isEditing && userParts
-                  ? <InlineMessageEditor initialText={userParts.text} attachments={attachments} disabled={editorDisabled} onCancel={onCancelEdit} onConfirm={text => onConfirmEdit(message, text)} onImageClick={onImageClick} />
+                  ? <InlineMessageEditor initialText={userParts.text} attachments={attachments} disabled={editorDisabled} onCancel={onCancelEdit} onConfirm={text => onConfirmEdit(message, text)} onImageClick={onImageClick} onOpenFile={onOpenFile} />
                   : isUser && message.skills && message.skills.length > 0
                     ? <div className="user-inline-message">
                       <span className="message-skill-inline-group" aria-label="本条消息使用的技能">
@@ -427,7 +429,7 @@ export default function MessageList({ messages, conversationId, storageKey, scro
                     </div>
                     : <MarkdownMessage content={content || (streaming && !executionCards?.length ? '...' : '')} streaming={streaming} executionCards={executionCards} attachmentPaths={attachmentPaths} onImageClick={onImageClick} />}
               </div>}
-              {isAssistant && <MessageAttachments attachments={attachments} placement="assistant" onImageClick={onImageClick} />}
+              {isAssistant && <MessageAttachments attachments={attachments} placement="assistant" onImageClick={onImageClick} onOpenFile={onOpenFile} />}
               {showActions && !isEditing && <MessageActions text={copyText} isUser={isUser} disabled={actionsDisabled} onEdit={() => onEdit(message)} onDelete={() => onDelete(message)} />}
             </div>
           </div>

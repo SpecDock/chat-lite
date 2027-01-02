@@ -110,3 +110,59 @@
 
 .message-attachment__labels strong { font-size: 13px; font-weight: 600; line-height: 1.3; }
 .message-attachment__labels small { color: var(--muted); font-size: 11px; line-height: 1.2; }
+
+/* File cards: body previews in the viewer, only the trailing icon downloads. */
+.message-attachment__main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  min-inline-size: 0;
+  min-block-size: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.message-attachment__main:hover:not(:disabled) {
+  background: transparent;
+}
+
+.message-attachment__main:active:not(:disabled) {
+  transform: none;
+}
+
+.message-attachment__main:focus-visible {
+  outline: 2px solid var(--primary-active);
+  outline-offset: 2px;
+}
+
+.message-attachment__download {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 16px;
+  block-size: 28px;
+  border-radius: 6px;
+  color: var(--muted);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.message-attachment__download::before {
+  content: '';
+  position: absolute;
+  inset: -6px -6px -6px -4px;
+}
+
+.message-attachment__download:hover {
+  color: var(--body-strong);
+}

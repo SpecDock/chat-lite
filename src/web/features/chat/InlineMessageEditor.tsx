@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { Save, X } from 'lucide-react';
 import { gsap } from 'gsap';
 import type { MessageAttachment } from './messageContent';
+import type { ViewerFile } from '../viewer/viewerFile';
 import MessageAttachments from './MessageAttachments';
 
 type Props = {
@@ -11,13 +12,14 @@ type Props = {
   onCancel: () => void;
   onConfirm: (text: string) => void;
   onImageClick?: (src: string, alt: string) => void;
+  onOpenFile?: (file: ViewerFile) => void;
 };
 
 function reducedMotion() {
   return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-export default function InlineMessageEditor({ initialText, attachments, disabled, onCancel, onConfirm, onImageClick }: Props) {
+export default function InlineMessageEditor({ initialText, attachments, disabled, onCancel, onConfirm, onImageClick, onOpenFile }: Props) {
   const [text, setText] = useState(initialText);
   const [closing, setClosing] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -52,7 +54,7 @@ export default function InlineMessageEditor({ initialText, attachments, disabled
 
   return (
     <div className="inline-message-editor" ref={rootRef}>
-      <MessageAttachments attachments={attachments} placement="editor" onImageClick={onImageClick} />
+      <MessageAttachments attachments={attachments} placement="editor" onImageClick={onImageClick} onOpenFile={onOpenFile} />
       <textarea
         ref={textareaRef}
         rows={5}

@@ -1,7 +1,7 @@
 import type { WorkspaceFileDTO } from '../../shared/types';
 
 export type ViewerFileKind = 'markdown' | 'html' | 'text' | 'image' | 'pdf' | 'unsupported';
-export type ViewerFileSource = 'workspace' | 'cloud';
+export type ViewerFileSource = 'workspace' | 'cloud' | 'attachment';
 
 export interface ViewerFile {
   key: string;
@@ -23,6 +23,12 @@ export interface ViewerCloudFileInput {
   size: number;
   url: string;
   downloadUrl: string;
+}
+
+export interface ViewerAttachmentInput {
+  name: string;
+  src: string;
+  mimeType?: string;
 }
 
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'avif', 'ico']);
@@ -130,6 +136,21 @@ export function viewerFileFromCloud(file: ViewerCloudFileInput): ViewerFile {
     url: file.url,
     downloadUrl: file.downloadUrl,
     source: 'cloud',
+    kind,
+    language: viewerLanguageFor(file.name, kind),
+  };
+}
+
+export function viewerFileFromAttachment(file: ViewerAttachmentInput): ViewerFile {
+  const mimeType = file.mimeType || '';
+  const kind = viewerKindFor(file.name, mimeType);
+  return {
+    key: `attachment:${file.src}`,
+    name: file.name,
+    mimeType,
+    url: file.src,
+    downloadUrl: `${file.src}${file.src.includes('?') ? '&' : '?'}download=1`,
+    source: 'attachment',
     kind,
     language: viewerLanguageFor(file.name, kind),
   };

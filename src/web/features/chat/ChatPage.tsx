@@ -2457,6 +2457,7 @@ export default function ChatPage({ user, initialScroll, onLogout }: { user: User
             onConfirmEdit={(message, text) => void confirmEdit(message, text)}
             onDelete={requestDelete}
             onImageClick={(src, alt) => setImagePreview({ src, alt })}
+            onOpenFile={openViewerFile}
             jumpMessageId={jumpTarget && jumpTarget.conversationId === currentConversationId ? jumpTarget.messageId : undefined}
             jumpReady={jumpReady}
             hasOlder={messageWindows[currentKey]?.hasOlder === true}
