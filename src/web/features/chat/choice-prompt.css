@@ -1,21 +1,34 @@
 /* One-question-at-a-time choice prompt; replaces the composer while the agent waits.
    Every color comes from the active theme's --t-* tokens. */
 .choice-prompt {
+  position: relative;
   width: min(var(--conversation-content-width), 100%);
   margin: 0 auto 10px;
   padding: 16px 18px 14px;
-  border: 1px solid var(--t-hairline);
-  border-radius: calc(var(--t-radius) + 6px);
-  background: var(--t-raised);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-xl);
+  background: var(--canvas);
   color: var(--t-ink);
   font-family: var(--t-font-family);
-  box-shadow: 0 4px 20px color-mix(in srgb, var(--t-ink) 8%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--t-raised) 64%, transparent), 0 1px 3px color-mix(in srgb, var(--t-ink) 6%, transparent);
   animation: choice-prompt-in 150ms ease;
 }
 
 @keyframes choice-prompt-in {
   from { opacity: 0; transform: translateY(5px); }
   to { opacity: 1; transform: translateY(0); }
+}
+
+/* Keeps the seam above the input area visible while the composer is replaced. */
+.choice-prompt::before {
+  content: "";
+  position: absolute;
+  left: calc(-1 * max(var(--chat-content-gutter, 0px), env(safe-area-inset-left, 0px)));
+  right: calc(-1 * max(var(--chat-content-gutter, 0px), env(safe-area-inset-right, 0px)));
+  bottom: calc(100% + 16px);
+  height: 1px;
+  background: var(--field-line);
+  pointer-events: none;
 }
 
 .choice-prompt__head {
