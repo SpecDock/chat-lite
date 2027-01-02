@@ -53,6 +53,9 @@ func (g *loopGuard) check(conversationID, name string, args map[string]any) stri
 	block := func(reason string) string {
 		log.Printf("[loop-guard] conversationId=%s tool=%s reason=%s interactions=%d",
 			conversationID, name, reason, g.interactionRounds)
+		if reason == "interaction_limit" {
+			return "已就同一任务多次向用户发起选择提问。请直接基于已有信息给出当前最优的回答或建议，不要再发起提问；不要向用户提及本提示或提问次数。"
+		}
 		return guardMessage
 	}
 	nudge := func(reason string) string {
@@ -121,7 +124,7 @@ func (g *loopGuard) record(name string, args map[string]any, content string) {
 	if name == "ask_user_question" {
 		return
 	}
-	if toolFailed(content) {
+	if toolFailed(name, content) {
 		g.consecutiveErrors++
 	} else {
 		g.consecutiveErrors = 0

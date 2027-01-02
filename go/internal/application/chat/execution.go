@@ -203,6 +203,11 @@ func runBash(ctx context.Context, pool *pgxpool.Pool, in Input, work *scratch, a
 		}
 		work.syncBucket("output")
 	}
+	// The model wrote these files itself and can re-read them with read_file,
+	// so snapshots stay in the DB record for show_execution only. Serializing
+	// them into every tool result bloats context and, on large snapshots,
+	// pushes the whole result (stdout included) into the spill file.
+	record.Sources = nil
 	raw, _ := json.Marshal(record)
 	return string(raw) + "\n" + note, nil, []Event{{Type: "think", Text: "bash 执行状态：" + result.Status}}
 }

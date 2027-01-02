@@ -161,7 +161,7 @@ func TestLoopGuardNudgesThenBlocksRepeatedErrors(t *testing.T) {
 		if blocked := guard.check("conv_1", "read_file", args); blocked != "" {
 			t.Fatalf("call %d wrongly blocked: %s", i+1, blocked)
 		}
-		guard.record("read_file", args, "无法读取文件")
+		guard.record("read_file", args, "读取失败：文件不存在")
 	}
 	args := map[string]any{"path": "next.txt"}
 	msg := guard.check("conv_1", "read_file", args)
@@ -169,7 +169,7 @@ func TestLoopGuardNudgesThenBlocksRepeatedErrors(t *testing.T) {
 		t.Fatalf("expected corrective nudge, got %q", msg)
 	}
 	for i := consecutiveErrorNudge; i < consecutiveErrorBlock; i++ {
-		guard.record("read_file", map[string]any{"path": fmt.Sprintf("file%d.txt", i)}, "无法读取文件")
+		guard.record("read_file", map[string]any{"path": fmt.Sprintf("file%d.txt", i)}, "读取失败：文件不存在")
 	}
 	if msg := guard.check("conv_1", "read_file", args); msg != guardMessage {
 		t.Fatalf("expected block after persistent errors, got %q", msg)
@@ -179,7 +179,7 @@ func TestLoopGuardNudgesThenBlocksRepeatedErrors(t *testing.T) {
 func TestLoopGuardSuccessResetsErrorStreak(t *testing.T) {
 	guard := newLoopGuard(6)
 	for i := 0; i < consecutiveErrorNudge; i++ {
-		guard.record("bash", map[string]any{"command": fmt.Sprintf("cmd%d", i)}, "执行失败")
+		guard.record("bash", map[string]any{"command": fmt.Sprintf("cmd%d", i)}, `{"execution_id":"exec_1","command":"x","status":"failed","exit_code":1}`)
 	}
 	guard.record("bash", map[string]any{"command": "echo ok"}, "ok")
 	if msg := guard.check("conv_1", "bash", map[string]any{"command": "echo next"}); msg != "" {
@@ -213,5 +213,52 @@ func TestLoopGuardAlternatingLoopNudgeThenBlock(t *testing.T) {
 	}
 	if msg := guard.check("conv_1", "read_file", a); msg != guardMessage {
 		t.Fatalf("expected alternating block, got %q", msg)
+	}
+}
+
+func TestToolFailedIgnoresExternalContentWords(t *testing.T) {
+	cases := []struct {
+		name    string
+		content string
+		failed  bool
+	}{
+		// 外部内容里出现“无法/执行失败”不代表工具失败。
+		{"read_file", "系统日志：用户无法登录，提示执行失败。", false},
+		{"fetch", "抓取结果：该页面写明无法访问。", false},
+		{"web_search", "以下是联网搜索结果…其中提到无法连接。", false},
+		{"bash", "{\"execution_id\":\"exec_1\",\"command\":\"grep 无法 data.txt\",\"status\":\"succeeded\",\"exit_code\":0}\n已发布工作区产物：a.txt", false},
+		{"ask_user_question", "用户自定义回答：我的服务器无法启动。", false},
+		{"write_file", "已写入 output/x.txt", false},
+		// 固定失败模板仍要命中。
+		{"bash", "{\"execution_id\":\"exec_1\",\"command\":\"ls /nope\",\"status\":\"failed\",\"exit_code\":2}", true},
+		{"bash", "{\"execution_id\":\"exec_1\",\"command\":\"run.py\",\"status\":\"timeout\",\"exit_code\":null}", true},
+		{"bash", "已写入 output/x.txt\n产物发布失败：储存已满", true},
+		{"read_file", "读取失败：文件不存在", true},
+		{"fetch", "工具 fetch 执行失败：无法连接", true},
+		{"web_search", "工具 web_search 执行失败：未配置", true},
+		{"write_file", "写入失败：不能修改 input 里的原文件", true},
+		{"render_artifact", "生成产物失败：工作区不可用", true},
+		{"ask_user_question", "工具 ask_user_question 参数无效：questions 需要 1 到 4 题", true},
+		{"theme_list", "读取主题列表失败，请稍后重试。", true},
+		{"theme_update", "主题更新失败：找不到该主题 id，请先用 theme_list 确认。", true},
+	}
+	for _, tc := range cases {
+		if got := toolFailed(tc.name, tc.content); got != tc.failed {
+			t.Errorf("toolFailed(%s, …) = %v, want %v", tc.name, got, tc.failed)
+		}
+	}
+}
+
+func TestLoopGuardExternalContentDoesNotCountAsError(t *testing.T) {
+	guard := newLoopGuard(6)
+	for i := 0; i < consecutiveErrorBlock+2; i++ {
+		args := map[string]any{"path": fmt.Sprintf("log%d.txt", i)}
+		if msg := guard.check("conv_1", "read_file", args); msg != "" {
+			t.Fatalf("legitimate read %d wrongly blocked: %s", i+1, msg)
+		}
+		guard.record("read_file", args, "日志内容：任务无法完成，执行失败")
+	}
+	if msg := guard.check("conv_1", "read_file", map[string]any{"path": "next.txt"}); msg != "" {
+		t.Fatalf("content words must not trigger loop guard, got %q", msg)
 	}
 }

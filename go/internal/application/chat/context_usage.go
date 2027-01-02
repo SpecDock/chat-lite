@@ -46,6 +46,22 @@ func injectedMessage(source string, content any) map[string]any {
 	return map[string]any{"role": "user", "content": content, contextSourceKey: source}
 }
 
+// dropInjectedText removes earlier injected messages whose content is exactly
+// text, so recurring reminders (plan nudges) never accumulate in context.
+func dropInjectedText(messages []any, text string) []any {
+	kept := messages[:0:0]
+	for _, raw := range messages {
+		msg, ok := raw.(map[string]any)
+		if ok {
+			if value, isText := msg["content"].(string); isText && value == text {
+				continue
+			}
+		}
+		kept = append(kept, raw)
+	}
+	return kept
+}
+
 func measureContextUsage(payload map[string]any, sources []any) *ContextUsage {
 	model, _ := payload["model"].(string)
 	usage := &ContextUsage{Model: model, CapturedAt: time.Now().UTC(), TokenLimit: contextTokenLimit, Estimated: true}

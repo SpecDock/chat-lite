@@ -286,6 +286,7 @@ func (a *App) chat(w http.ResponseWriter, r *http.Request) {
 	var full, stored string
 	var thinkStarted, thinkClosed bool
 	var captured *llm.Usage
+	var lastArtifact *chat.ArtifactCard
 	executionCards := []chat.ExecutionCard{}
 	var executionPersistErr error
 	appendThink := func(text string) {
@@ -374,6 +375,7 @@ func (a *App) chat(w http.ResponseWriter, r *http.Request) {
 				writeLive("context_usage", event.ContextUsage)
 			case "artifact":
 				if event.Artifact != nil {
+					lastArtifact = event.Artifact
 					writeLive("artifact", event.Artifact)
 				}
 			}
@@ -382,9 +384,16 @@ func (a *App) chat(w http.ResponseWriter, r *http.Request) {
 	if executionPersistErr != nil {
 		err = executionPersistErr
 	}
-	if err == nil && strings.TrimSpace(full) == "" && !strings.Contains(stored, "](/api/files/att_") {
-		appendThink("主模型未返回正文，请尝试重新提问或调整描述。")
-		full = "主模型未返回正文，请尝试重新提问或调整描述。"
+	if err == nil && strings.TrimSpace(full) == "" {
+		// A pure-artifact turn is a valid answer even without prose; keep a
+		// friendly persisted line instead of the generic empty-reply notice.
+		if lastArtifact != nil {
+			full = "已生成可交互产物「" + lastArtifact.Name + "」，已在右侧查看箱打开预览。"
+			stored += full
+		} else if !strings.Contains(stored, "](/api/files/att_") {
+			appendThink("主模型未返回正文，请尝试重新提问或调整描述。")
+			full = "主模型未返回正文，请尝试重新提问或调整描述。"
+		}
 	}
 	if err == nil && runCtx.Err() == nil {
 		placeExecution(false)
@@ -434,7 +443,6 @@ func (a *App) chat(w http.ResponseWriter, r *http.Request) {
 		writeLive("cancelled", map[string]any{"ok": true})
 		return
 	}
-	aborted := false
 	if errors.As(err, &partial) && strings.TrimSpace(full+partial.Text) != "" {
 		placeExecution(false)
 		if thinkStarted && !thinkClosed {
@@ -452,27 +460,6 @@ func (a *App) chat(w http.ResponseWriter, r *http.Request) {
 		emitAssistantTerminal("assistant_interrupted")
 		emitToUser(user.UserID, "conversations_changed", map[string]any{"conversationId": conversationID, "reason": "updated"})
 		writeLive("cancelled", map[string]any{"ok": true, "reason": "model_interrupted"})
-		return
-	}
-	if aborted {
-		placeExecution(false)
-		if thinkStarted && !thinkClosed {
-			stored += "</think>"
-		}
-		text := stored
-		if text == "" {
-			text = full
-		}
-		if text == "" {
-			text = "已取消"
-		}
-		_ = a.finishMessage(context.Background(), assistantID, user.UserID, text, "interrupted")
-		rag.IndexChatMessage(a.Pool, rag.IndexInput{UserID: user.UserID, ConversationID: conversationID, MessageID: assistantID, Role: "assistant", Content: text, Status: "interrupted"})
-		a.recordUsage(context.Background(), user.UserID, conversationID, assistantID, userInput, history, text, captured)
-		a.touchConversation(context.Background(), conversationID, user.UserID)
-		emitAssistantTerminal("assistant_interrupted")
-		emitToUser(user.UserID, "conversations_changed", map[string]any{"conversationId": conversationID, "reason": "updated"})
-		writeLive("cancelled", map[string]any{"ok": true})
 		return
 	}
 	msg := userFacing(err)

@@ -264,6 +264,8 @@ func Run(ctx context.Context, pool *pgxpool.Pool, in Input, emit func(Event)) (r
 		}
 		round = step + 1
 		if planReminderDue(round) {
+			// 保留最新一条即可：历史提醒只占上下文，不会带来新信息。
+			messages = dropInjectedText(messages, planReminderText)
 			messages = append(messages, injectedMessage(contextOther, planReminderText))
 			log.Printf("[todo-reminder] conversationId=%s step=%d", in.ConversationID, round)
 		}
@@ -413,7 +415,6 @@ func Run(ctx context.Context, pool *pgxpool.Pool, in Input, emit func(Event)) (r
 		if err := capture(messages); err != nil {
 			return err
 		}
-		finalBody := map[string]any{"model": llm.ModelName(), "temperature": llm.Temperature(), "stream": true, "messages": expandedMessages}
 		outgoing, hydrateErr := hydrateImageRefs(ctx, pool, in.UserID, in.ConversationID, expandedMessages)
 		if hydrateErr != nil {
 			return hydrateErr
@@ -423,7 +424,6 @@ func Run(ctx context.Context, pool *pgxpool.Pool, in Input, emit func(Event)) (r
 			emit(Event{Type: "delta", Text: chunk})
 		})
 		reportContextUsage(contextUsage)
-		_ = finalBody
 		if err != nil {
 			if delta.Text != "" {
 				return &PartialError{Text: delta.Text, Err: err}
@@ -574,14 +574,60 @@ func logModelAttempt(conversationID, phase string, step, attempt, maxAttempts in
 
 func logToolResult(conversationID string, step int, name, callID, content string, elapsed time.Duration) {
 	outcome := "success"
-	if toolFailed(content) {
+	if toolFailed(name, content) {
 		outcome = "error"
 	}
 	log.Printf("[tool-result] conversationId=%s step=%d tool=%s callId=%s outcome=%s elapsedMs=%d detail=%s",
 		conversationID, step, name, callID, outcome, elapsed.Milliseconds(), clipLog(content))
 }
 
-func toolFailed(content string) bool {
+// toolFailed reports whether a tool result represents a real failure.
+// Content-echoing tools (bash stdout, file text, fetched pages, search
+// results, user free-text answers) are only judged by their fixed result
+// templates; substring sniffing would mistake a log line that happens to
+// contain "无法" for a stall and trigger false loop protection.
+func toolFailed(name, content string) bool {
+	first, _, _ := strings.Cut(content, "\n")
+	first = strings.TrimSpace(first)
+	switch name {
+	case "bash":
+		if strings.Contains(content, "产物发布失败") {
+			return true
+		}
+		return strings.Contains(first, `"status":"failed"`) || strings.Contains(first, `"status":"timeout"`) || strings.Contains(first, `"status":"oom"`)
+	case "read_file":
+		return strings.HasPrefix(content, "读取失败：")
+	case "fetch":
+		return strings.HasPrefix(content, "工具 fetch 参数无效") || strings.HasPrefix(content, "工具 fetch 执行失败")
+	case "web_search":
+		return strings.HasPrefix(content, "工具 web_search 参数无效") || strings.HasPrefix(content, "工具 web_search 执行失败")
+	case "view_image":
+		return strings.HasPrefix(content, "无法查看该图片") || strings.HasPrefix(content, "工具 view_image")
+	case "download_file":
+		return strings.HasPrefix(content, "下载失败：")
+	case "write_file":
+		return strings.HasPrefix(content, "写入失败：") || strings.Contains(content, "产物发布失败")
+	case "edit_file":
+		return strings.HasPrefix(content, "修改失败：") || strings.Contains(content, "产物发布失败")
+	case "render_artifact":
+		return strings.HasPrefix(content, "工具 render_artifact 参数无效") || strings.HasPrefix(content, "生成产物失败：") || strings.Contains(content, "产物发布失败")
+	case "show_execution":
+		return strings.HasPrefix(content, "show_execution 失败：")
+	case "ask_user_question":
+		return strings.HasPrefix(content, "工具 ask_user_question 参数无效")
+	case "skill_list":
+		return strings.HasPrefix(content, "读取「我的技能」失败") || strings.Contains(content, "参数无效")
+	case "theme_list":
+		return strings.HasPrefix(content, "读取主题列表失败")
+	case "theme_create":
+		return strings.HasPrefix(content, "创建主题失败") || strings.Contains(content, "参数无效")
+	case "theme_update":
+		return strings.HasPrefix(content, "主题更新失败")
+	case "theme_delete":
+		return strings.HasPrefix(content, "删除主题失败")
+	}
+	// The remaining tools return fixed template text only, so the legacy
+	// sniff cannot hit arbitrary external content.
 	return strings.Contains(content, "执行失败") || strings.Contains(content, "参数无效") || strings.Contains(content, "未知工具") || strings.Contains(content, "无法") || strings.Contains(content, "已达上限") || strings.Contains(content, "完全重复")
 }
 
