@@ -341,7 +341,9 @@ export default function MessageList({ messages, conversationId, storageKey, scro
       frame = window.requestAnimationFrame(() => {
         if (!programmaticScrollRef.current) {
           const movedUp = root.scrollTop < lastScrollTopRef.current - 2;
-          autoFollowRef.current = movedUp ? false : isNearBottom(root);
+          // 只有用户主动向上滚动才关闭跟随；内容增长或程序滚动引起的位置变化不应误关。
+          if (movedUp) autoFollowRef.current = false;
+          else if (isNearBottom(root)) autoFollowRef.current = true;
           loadEdges();
         }
         lastScrollTopRef.current = root.scrollTop;
