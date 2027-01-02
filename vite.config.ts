@@ -15,6 +15,9 @@ export default defineConfig({
       maxParallelFileOps: 1
     }
   },
+  worker: {
+    format: 'es'
+  },
   server: {
     port: 5179,
     proxy: {

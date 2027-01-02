@@ -63,20 +63,175 @@ function ViewerMarkdown({ content }: { content: string }) {
   return <div className="markdown viewer-markdown" ref={rootRef} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
+const VIEWER_HIGHLIGHT_LIMIT = 30000;
+const FIRST_CHUNK_CHARS = 1400;
+const NEXT_CHUNK_CHARS = 1800;
+
+type CodeChunk = { text: string; newlineEnded: boolean };
+
+function splitCodeChunks(code: string) {
+  const chunks: CodeChunk[] = [];
+  let start = 0;
+  let highlightSafe = true;
+  while (start < code.length) {
+    const limit = chunks.length === 0 ? FIRST_CHUNK_CHARS : NEXT_CHUNK_CHARS;
+    let end = Math.min(code.length, start + limit);
+    let newlineEnded = false;
+    if (end < code.length) {
+      const newline = code.lastIndexOf('\n', end - 1);
+      if (newline >= start) {
+        end = newline + 1;
+        newlineEnded = true;
+      } else {
+        // 超长单行（压缩代码等）仍按体积分段显示，但跳过语法高亮以保持流畅。
+        highlightSafe = false;
+      }
+    } else {
+      newlineEnded = code[end - 1] === '\n';
+    }
+    chunks.push({ text: code.slice(start, end), newlineEnded });
+    start = end;
+  }
+  return { chunks, highlightSafe };
+}
+
+function scheduleIdleTask(task: () => void) {
+  if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+    const id = window.requestIdleCallback(task, { timeout: 120 });
+    return () => window.cancelIdleCallback(id);
+  }
+  const id = window.setTimeout(task, 16);
+  return () => window.clearTimeout(id);
+}
+
+type HighlightResponse = { id: number; index?: number; html?: string; done?: boolean; failed?: boolean };
+
+let highlightWorker: Worker | null = null;
+let highlightRequestId = 0;
+const highlightSubscribers = new Map<number, (response: HighlightResponse) => void>();
+
+function getHighlightWorker() {
+  if (!highlightWorker) {
+    highlightWorker = new Worker(new URL('./viewerHighlight.worker.ts', import.meta.url), { type: 'module' });
+    highlightWorker.onmessage = (event: MessageEvent<HighlightResponse>) => {
+      const response = event.data;
+      const subscriber = highlightSubscribers.get(response.id);
+      if (!subscriber) return;
+      subscriber(response);
+      if (response.done || response.failed) highlightSubscribers.delete(response.id);
+    };
+    highlightWorker.onerror = () => {
+      highlightWorker?.terminate();
+      highlightWorker = null;
+      for (const subscriber of highlightSubscribers.values()) subscriber({ id: 0, failed: true });
+      highlightSubscribers.clear();
+    };
+  }
+  return highlightWorker;
+}
+
 function ViewerCode({ code, language }: { code: string; language?: string }) {
-  const [inner, setInner] = useState<string | null>(null);
+  const codeRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
+    const root = codeRef.current;
+    if (!root) return;
+    root.textContent = '';
+    if (!code) return;
+
+    const { chunks, highlightSafe } = splitCodeChunks(code);
+    const nodes: HTMLSpanElement[] = [];
     let cancelled = false;
-    setInner(null);
-    if (!language) return;
-    void highlightToInnerHtml(code, language).then(result => {
-      if (!cancelled && result) setInner(result);
-    });
-    return () => { cancelled = true; };
+    let cancelAppend: (() => void) | null = null;
+    let cancelApply: (() => void) | null = null;
+
+    const scheduleAppend = (task: () => void) => {
+      cancelAppend?.();
+      cancelAppend = scheduleIdleTask(() => {
+        cancelAppend = null;
+        if (!cancelled) task();
+      });
+    };
+    const scheduleApply = (task: () => void) => {
+      cancelApply?.();
+      cancelApply = scheduleIdleTask(() => {
+        cancelApply = null;
+        if (!cancelled) task();
+      });
+    };
+
+    const makeNode = (text: string) => {
+      const span = document.createElement('span');
+      span.className = 'viewer-code__chunk';
+      span.textContent = text;
+      return span;
+    };
+
+    // 先同步插入首段纯文本，打开即可看到内容，不等待整份代码解析或高亮。
+    const first = makeNode(chunks[0].text);
+    nodes[0] = first;
+    root.appendChild(first);
+
+    const highlightChunks = () => {
+      if (cancelled || !language || !highlightSafe || code.length > VIEWER_HIGHLIGHT_LIMIT) return;
+      const requestId = ++highlightRequestId;
+      const pendingHtml = new Map<number, string>();
+      let applying = false;
+      const applyNext = () => {
+        applying = false;
+        if (cancelled) return;
+        const next = pendingHtml.entries().next();
+        if (next.done) return;
+        const [index, html] = next.value;
+        pendingHtml.delete(index);
+        const node = nodes[index];
+        if (node?.isConnected) node.innerHTML = html;
+        if (pendingHtml.size > 0) scheduleApply(() => { applying = true; applyNext(); });
+      };
+      highlightSubscribers.set(requestId, response => {
+        if (cancelled || response.failed) return;
+        if (typeof response.index === 'number' && response.html !== undefined) {
+          pendingHtml.set(response.index, response.html);
+          if (!applying) scheduleApply(() => { applying = true; applyNext(); });
+        }
+      });
+      try {
+        getHighlightWorker().postMessage({
+          id: requestId,
+          language,
+          chunks: chunks.map(chunk => ({ text: chunk.text, newlineEnded: chunk.newlineEnded })),
+        });
+      } catch {
+        highlightSubscribers.delete(requestId);
+      }
+    };
+
+    let appendIndex = 1;
+    const appendNext = () => {
+      if (cancelled) return;
+      if (appendIndex >= chunks.length) {
+        highlightChunks();
+        return;
+      }
+      const node = makeNode(chunks[appendIndex].text);
+      nodes[appendIndex] = node;
+      root.appendChild(node);
+      appendIndex += 1;
+      if (appendIndex < chunks.length) scheduleAppend(appendNext);
+      else highlightChunks();
+    };
+
+    if (chunks.length > 1) scheduleAppend(appendNext);
+    else highlightChunks();
+
+    return () => {
+      cancelled = true;
+      cancelAppend?.();
+      cancelApply?.();
+    };
   }, [code, language]);
 
-  return <pre className="viewer-code">{inner ? <code dangerouslySetInnerHTML={{ __html: inner }} /> : <code>{code}</code>}</pre>;
+  return <pre className="viewer-code"><code ref={codeRef} /></pre>;
 }
 
 type TextState =
