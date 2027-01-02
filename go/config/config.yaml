@@ -63,7 +63,6 @@ ocr:
 agent:
   recursion_limit: ${AGENT_RECURSION_LIMIT}
   max_interaction_rounds: ${AGENT_MAX_INTERACTION_ROUNDS}
-  soft_landing_steps: ${AGENT_SOFT_LANDING_STEPS}
 
 minio:
   endpoint: ${MINIO_ENDPOINT}

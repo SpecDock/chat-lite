@@ -103,7 +103,6 @@ type Vendor struct {
 type Agent struct {
 	RecursionLimit       int `yaml:"recursion_limit"`
 	MaxInteractionRounds int `yaml:"max_interaction_rounds"`
-	SoftLandingSteps     int `yaml:"soft_landing_steps"`
 }
 
 type MinIO struct {
@@ -131,9 +130,8 @@ func Load() (File, error) {
 	loadEnvFile("../.env")
 	loadEnvFile(".env")
 	setDefaultEnv(map[string]string{
-		"AGENT_RECURSION_LIMIT":        "50",
+		"AGENT_RECURSION_LIMIT":        "200",
 		"AGENT_MAX_INTERACTION_ROUNDS": "6",
-		"AGENT_SOFT_LANDING_STEPS":     "2",
 	})
 	body, err := os.ReadFile("config/config.yaml")
 	if err != nil {
@@ -160,13 +158,10 @@ func Load() (File, error) {
 		loaded.LLM.MaxAttempts = 3
 	}
 	if loaded.Agent.RecursionLimit < 1 {
-		loaded.Agent.RecursionLimit = 50
+		loaded.Agent.RecursionLimit = 200
 	}
 	if loaded.Agent.MaxInteractionRounds < 1 {
 		loaded.Agent.MaxInteractionRounds = 6
-	}
-	if loaded.Agent.SoftLandingSteps < 1 {
-		loaded.Agent.SoftLandingSteps = 2
 	}
 	current = loaded
 	return loaded, nil

@@ -233,7 +233,11 @@ func Run(ctx context.Context, pool *pgxpool.Pool, in Input, emit func(Event)) (r
 	}
 	candidates := loadCandidates(ctx, pool, in)
 	messages = append(messages, injectedMessage(contextOther, candidatePrompt(candidates)))
+	contextPressure := false
 	reportContextUsage := func(usage *ContextUsage) {
+		if usage != nil && usage.TokenLimit > 0 && usage.PromptTokens*100 >= usage.TokenLimit*85 {
+			contextPressure = true
+		}
 		if saveContextUsage(pool, in.UserID, in.ConversationID, usage) {
 			emit(Event{Type: "context_usage", ContextUsage: usage})
 		}
@@ -248,7 +252,7 @@ func Run(ctx context.Context, pool *pgxpool.Pool, in Input, emit func(Event)) (r
 	streamed := ""
 	round := 0
 	autonomousSteps := 0
-	softLanded := false
+	wrapUpHinted := false
 	for step := 0; step < recursionLimit+maxInteractions; step++ {
 		if ctx.Err() != nil {
 			return abortErr()
@@ -261,9 +265,9 @@ func Run(ctx context.Context, pool *pgxpool.Pool, in Input, emit func(Event)) (r
 			messages = append(messages, injectedMessage(contextOther, planReminderText))
 			log.Printf("[todo-reminder] conversationId=%s step=%d", in.ConversationID, round)
 		}
-		if !softLanded && recursionLimit-autonomousSteps <= cfg.SoftLandingSteps {
-			softLanded = true
-			messages = append(messages, injectedMessage(contextOther, "剩余执行预算不多，请立即基于已有结果给出最终结论并列出未完成事项，不要再调用工具。"))
+		if contextPressure && !wrapUpHinted {
+			wrapUpHinted = true
+			messages = append(messages, injectedMessage(contextOther, "上下文接近上限，请尽快基于已有结果给出最终结论；如有关键产物，先写入 output/。"))
 		}
 		if err := capture(messages); err != nil {
 			return err
@@ -337,7 +341,7 @@ func Run(ctx context.Context, pool *pgxpool.Pool, in Input, emit func(Event)) (r
 				content = blocked
 			} else {
 				content, viewedImage, events = executeTool(ctx, pool, in, ensureWork, call.Name, args, guard, candidates)
-				guard.record(call.Name, args)
+				guard.record(call.Name, args, content)
 			}
 			if call.Name == "ask_user_question" {
 				roundHadChoice = true
@@ -394,7 +398,7 @@ func Run(ctx context.Context, pool *pgxpool.Pool, in Input, emit func(Event)) (r
 			limitReason = fmt.Sprintf("interaction_rounds=%d/%d", guard.interactionRounds, maxInteractions)
 		}
 		log.Printf("[agent-budget] conversationId=%s reason=%s", in.ConversationID, limitReason)
-		emit(Event{Type: "think", Text: "本轮执行预算已用完，正在根据已有结果给出结论。"})
+		emit(Event{Type: "think", Text: "正在整理已有结果并给出结论。"})
 		var err error
 		if err := capture(messages); err != nil {
 			return err
@@ -576,7 +580,7 @@ func logToolResult(conversationID string, step int, name, callID, content string
 }
 
 func toolFailed(content string) bool {
-	return strings.Contains(content, "执行失败") || strings.Contains(content, "参数无效") || strings.Contains(content, "未知工具") || strings.Contains(content, "无法") || strings.Contains(content, "已达上限") || strings.Contains(content, "doom-loop")
+	return strings.Contains(content, "执行失败") || strings.Contains(content, "参数无效") || strings.Contains(content, "未知工具") || strings.Contains(content, "无法") || strings.Contains(content, "已达上限") || strings.Contains(content, "完全重复")
 }
 
 func clipLog(value string) string {
